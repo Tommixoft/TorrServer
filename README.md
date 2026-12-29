@@ -346,7 +346,7 @@ More info at <https://github.com/YouROK/TorrServer/tree/master/web#readme>
 
 #### Server
 
-- Install [Golang](https://golang.org/doc/install) 1.20+
+- Install [Golang](https://golang.org/doc/install) 1.26.10+
 - Go to the TorrServer source directory
 - Run build script under linux or macOS `build-all.sh`
 

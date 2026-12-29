@@ -45,10 +45,21 @@ GOBIN="go"
 
 $GOBIN version
 
+# 32-bit linux and android builds need a fix in Go itself, see gen_go_overlay.go
+set_overlay() {
+  if [[ "$1" =~ ^(linux|android)$ && "$2" =~ ^(arm|386)$ ]]; then
+    GO_OVERLAY="-overlay=${OVERLAY}"
+  else
+    GO_OVERLAY=""
+  fi
+}
+
 LDFLAGS="'-s -w -checklinkname=0'"
 FAILURES=""
 ROOT=${PWD}
 OUTPUT="${ROOT}/dist/TorrServer"
+
+OVERLAY="$($GOBIN run gen_go_overlay.go)" || exit 1
 
 #### Build web
 echo "Build web"
@@ -78,9 +89,10 @@ for PLATFORM in "${PLATFORMS[@]}"; do
   GOARCH=${PLATFORM#*/}
   set_goarm "$GOARCH"
   set_gomips "$GOARCH"
+  set_overlay "$GOOS" "$GOARCH"
   BIN_FILENAME="${OUTPUT}-${GOOS}-${GOARCH}${GOARM}"
   if [[ "${GOOS}" == "windows" ]]; then BIN_FILENAME="${BIN_FILENAME}.exe"; fi
-  CMD="GOOS=${GOOS} GOARCH=${GOARCH} ${GO_ARM} ${GO_MIPS} CGO_ENABLED=0 ${GOBIN} build ${BUILD_FLAGS} -o ${BIN_FILENAME} ./cmd"
+  CMD="GOOS=${GOOS} GOARCH=${GOARCH} ${GO_ARM} ${GO_MIPS} CGO_ENABLED=0 ${GOBIN} build ${GO_OVERLAY} ${BUILD_FLAGS} -o ${BIN_FILENAME} ./cmd"
   echo "${CMD}"
   eval "$CMD" || FAILURES="${FAILURES} ${GOOS}/${GOARCH}${GOARM}"
 #  CMD="../upx -q ${BIN_FILENAME}"; # upx --brute produce much smaller binaries
@@ -191,8 +203,9 @@ for V in "${COMPILERS[@]}"; do
   export CC="$NDK_TOOLCHAIN/bin/$COMPILER"
   export CXX="$NDK_TOOLCHAIN/bin/$COMPILER++"
   set_goarm "$GOARCH"
+  set_overlay "$GOOS" "$GOARCH"
   BIN_FILENAME="${OUTPUT}-${GOOS}-${GOARCH}${GOARM}"
-  CMD="GOOS=${GOOS} GOARCH=${GOARCH} ${GO_ARM} CGO_ENABLED=1 ${GOBIN} build ${BUILD_FLAGS} -o ${BIN_FILENAME} ./cmd"
+  CMD="GOOS=${GOOS} GOARCH=${GOARCH} ${GO_ARM} CGO_ENABLED=1 ${GOBIN} build ${GO_OVERLAY} ${BUILD_FLAGS} -o ${BIN_FILENAME} ./cmd"
   echo "${CMD}"
   eval "${CMD}" || FAILURES="${FAILURES} ${GOOS}/${GOARCH}${GOARM}"
 #  CMD="../upx -q ${BIN_FILENAME}"; # upx --brute produce much smaller binaries
