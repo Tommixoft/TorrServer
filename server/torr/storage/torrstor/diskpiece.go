@@ -20,12 +20,15 @@ type DiskPiece struct {
 	mu sync.RWMutex
 }
 
-func NewDiskPiece(p *Piece) *DiskPiece {
+// NewDiskPiece takes over the file that an earlier run left for the piece, length being the size of
+// the finished piece. A file of that size can still have holes, because chunks arrive in any order and
+// a power cut loses data that wasn't flushed. So its data has to be verified before it is used.
+func NewDiskPiece(p *Piece, length int64) *DiskPiece {
 	name := filepath.Join(settings.BTsets.TorrentsSavePath, p.cache.hash.HexString(), strconv.Itoa(p.Id))
 	ff, err := os.Stat(name)
 	if err == nil {
 		p.Size = ff.Size()
-		p.Complete = ff.Size() == p.cache.pieceLength
+		p.unverified.Store(ff.Size() == length)
 		p.Accessed = ff.ModTime().Unix()
 	}
 	return &DiskPiece{piece: p, name: name}
@@ -80,6 +83,7 @@ func (p *DiskPiece) Release() {
 
 	p.piece.Size = 0
 	p.piece.Complete = false
+	p.piece.unverified.Store(false)
 
 	os.Remove(p.name)
 }

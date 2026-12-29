@@ -50,6 +50,7 @@ type Piece struct {
 	hashing             bool
 	numVerifies         int64
 	storageCompletionOk bool
+	initialCheck        initialCheckState
 
 	publicPieceState PieceState
 	priority         piecePriority
@@ -239,6 +240,22 @@ func (p *Piece) UpdateCompletion() {
 	p.t.cl.lock()
 	defer p.t.cl.unlock()
 	p.t.updatePieceCompletion(p.index)
+}
+
+// DataEvicted tells the Client that storage dropped all of the piece's data. Chunks received for an
+// incomplete piece are forgotten, so that they are requested again and not read back from storage
+// that lost them. The peers that sent them are forgotten too, or they would be blamed when the piece
+// fails its hash check. That doesn't cover a check that finishes before this is called.
+func (p *Piece) DataEvicted() {
+	p.t.cl.lock()
+	defer p.t.cl.unlock()
+	p.t.updatePieceCompletion(p.index)
+	if p.t.pieceComplete(p.index) {
+		return
+	}
+	p.t.reapPieceTouchers(p.index)
+	p.t.pendAllChunkSpecs(p.index)
+	p.t.onIncompletePiece(p.index)
 }
 
 func (p *Piece) completion() (ret storage.Completion) {

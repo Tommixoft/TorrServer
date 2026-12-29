@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"log"
-	"math"
 	"math/rand"
 	"net"
 	"strconv"
@@ -72,11 +71,11 @@ type connection struct {
 
 	lastStartedExpectingToReceiveChunks time.Time
 	cumulativeExpectedToReceiveChunks   time.Duration
-	chunksReceivedWhileExpecting        int64
 
 	Choked           bool
-	requests         map[request]struct{}
+	requests         map[request]sentRequest
 	requestsLowWater int
+	pipeline         requestPipeline
 	// Chunks that we might reasonably expect to receive from the peer. Due to
 	// latency, buffering, and implementation differences, we may receive
 	// chunks that are no longer in the set of requests actually want.
@@ -369,30 +368,18 @@ func (cn *connection) requestMetadataPiece(index int) {
 }
 
 func (cn *connection) requestedMetadataPiece(index int) bool {
-	return index < len(cn.metadataRequests) && cn.metadataRequests[index]
+	return index >= 0 && index < len(cn.metadataRequests) && cn.metadataRequests[index]
 }
 
 // The actual value to use as the maximum outbound requests.
 func (cn *connection) nominalMaxRequests() (ret int) {
 	if cn.t.requestStrategy == 3 {
-		expectingTime := int64(cn.totalExpectingTime())
-		if expectingTime == 0 {
-			expectingTime = math.MaxInt64
-		} else {
-			expectingTime *= 2
-		}
+		// Request only as many as we expect to receive before the timeout. We
+		// are trying to avoid having to duplicate requests.
 		return int(clamp(
 			1,
 			int64(cn.PeerMaxRequests),
-			max(
-				// It makes sense to always pipeline at least one connection,
-				// since latency must be non-zero.
-				2,
-				// Request only as many as we expect to receive in the
-				// dupliateRequestTimeout window. We are trying to avoid having to
-				// duplicate requests.
-				cn.chunksReceivedWhileExpecting*int64(cn.t.duplicateRequestTimeout)/expectingTime,
-			),
+			cn.pipeline.size(cn.requestTimeout()*9/10),
 		))
 	}
 	return int(clamp(
@@ -400,6 +387,20 @@ func (cn *connection) nominalMaxRequests() (ret int) {
 		int64(cn.PeerMaxRequests),
 		max(64,
 			cn.stats.ChunksReadUseful.Int64()-(cn.stats.ChunksRead.Int64()-cn.stats.ChunksReadUseful.Int64()))))
+}
+
+// How long the peer gets to answer a request before other peers can be asked for the same chunk. A
+// distant peer needs longer than usual to send at full speed. That matters when few peers have what we
+// want. With more of them it isn't worth the risk of taking a slow peer for a distant one, because a
+// reader may be waiting for the chunk that it holds.
+func (cn *connection) requestTimeout() time.Duration {
+	if !cn.pipeline.isDistant() || cn.t.hasManySources() {
+		return cn.t.duplicateRequestTimeout
+	}
+	return time.Duration(max(
+		int64(cn.t.duplicateRequestTimeout),
+		min(int64(2*cn.pipeline.minLatency), int64(maxDistantRequestTimeout)),
+	))
 }
 
 func (cn *connection) totalExpectingTime() (ret time.Duration) {
@@ -506,9 +507,9 @@ func (c *connection) request(r request, mw messageWriter) bool {
 		panic("piece is queued for hash")
 	}
 	if c.requests == nil {
-		c.requests = make(map[request]struct{})
+		c.requests = make(map[request]sentRequest)
 	}
-	c.requests[r] = struct{}{}
+	c.requests[r] = c.pipeline.sent(time.Now(), len(c.requests))
 	if c.validReceiveChunks == nil {
 		c.validReceiveChunks = make(map[request]struct{})
 	}
@@ -522,7 +523,7 @@ func (c *connection) request(r request, mw messageWriter) bool {
 	if oldTimer, ok := c.t.lastRequested[r]; ok {
 		oldTimer.Stop()
 	}
-	c.t.lastRequested[r] = time.AfterFunc(c.t.duplicateRequestTimeout, func() {
+	c.t.lastRequested[r] = time.AfterFunc(c.requestTimeout(), func() {
 		torrent.Add("duplicate request timeouts", 1)
 
 		c.t.lastRequestedMu.Lock()
@@ -579,6 +580,8 @@ func (cn *connection) fillWriteBuffer(msg func(pp.Message) bool) {
 			}
 		}
 		filledBuffer := false
+		cn.pipeline.full = false
+		requestLimit := cn.nominalMaxRequests()
 		cn.iterPendingPieces(func(pieceIndex pieceIndex) bool {
 			if cn.PeerChoked && !cn.peerAllowedFast.Get(bitmap.BitIndex(pieceIndex)) {
 				return true
@@ -588,7 +591,8 @@ func (cn *connection) fillWriteBuffer(msg func(pp.Message) bool) {
 					filledBuffer = true
 					return false
 				}
-				if len(cn.requests) >= cn.nominalMaxRequests() {
+				if len(cn.requests) >= requestLimit {
+					cn.pipeline.full = true
 					return false
 				}
 				// Choking is looked at here because our interest is dependent
@@ -604,7 +608,7 @@ func (cn *connection) fillWriteBuffer(msg func(pp.Message) bool) {
 				filledBuffer = !cn.request(r, msg)
 				return !filledBuffer
 			})
-			return !filledBuffer
+			return !filledBuffer && !cn.pipeline.full
 		})
 		if filledBuffer {
 			// If we didn't completely top up the requests, we shouldn't mark
@@ -751,7 +755,7 @@ func (cn *connection) iterUnbiasedPieceRequestOrder(f func(piece pieceIndex) boo
 	return iter.All(
 		func(_piece interface{}) bool {
 			i := _piece.(bitmap.BitIndex)
-			if cn.t.hashingPiece(pieceIndex(i)) {
+			if cn.t.hashingPiece(pieceIndex(i)) || cn.t.pieces[i].awaitsInitialCheck() {
 				return true
 			}
 			return f(pieceIndex(i))
@@ -1069,9 +1073,24 @@ func (c *connection) reject(r request) {
 
 func (c *connection) onReadRequest(r request) error {
 	requestedChunkLengths.Add(strconv.FormatUint(r.Length.Uint64(), 10), 1)
-	if r.Begin+r.Length > c.t.pieceLength(pieceIndex(r.Index)) {
+	if !c.t.haveInfo() {
+		// Without the info there is nothing to serve, and no piece length to check against.
+		torrent.Add("requests received without info", 1)
+		if c.fastEnabled() {
+			c.reject(r)
+		}
+		return nil
+	}
+	if r.Begin.Uint64()+r.Length.Uint64() > c.t.pieceLength(pieceIndex(r.Index)).Uint64() {
 		torrent.Add("bad requests received", 1)
 		return errors.New("bad request")
+	}
+	if !c.t.cl.uploadLimiterAllows(r.Length) {
+		torrent.Add("requests received exceeding upload burst", 1)
+		if c.fastEnabled() {
+			c.reject(r)
+		}
+		return nil
 	}
 	if _, ok := c.PeerRequests[r]; ok {
 		torrent.Add("duplicate requests received", 1)
@@ -1331,11 +1350,11 @@ func (c *connection) receiveChunk(msg *pp.Message) error {
 	}
 
 	// Request has been satisfied.
-	if c.deleteRequest(req) {
-		if c.expectingChunks() {
-			c.chunksReceivedWhileExpecting++
-		}
+	if sent, ok := c.requests[req]; ok {
+		c.pipeline.received(sent, time.Now())
+		c.deleteRequest(req)
 	} else {
+		c.pipeline.delivered++
 		torrent.Add("chunks received unwanted", 1)
 	}
 
@@ -1564,7 +1583,7 @@ func (c *connection) deleteAllRequests() {
 	if len(c.requests) != 0 {
 		// panic(len(c.requests))
 		log.Printf("WARNING: %d requests left after deletion, clearing forcibly", len(c.requests))
-		c.requests = make(map[request]struct{})
+		c.requests = make(map[request]sentRequest)
 	}
 }
 

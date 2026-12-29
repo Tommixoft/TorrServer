@@ -148,6 +148,9 @@ func (d *Decoder) parseInt(v reflect.Value) {
 	d.buf.Reset()
 }
 
+// The most memory that a string's declared length makes the decoder take at a time.
+const stringReadSize = 64 << 10
+
 func (d *Decoder) parseString(v reflect.Value) error {
 	start := d.Offset - 1
 
@@ -158,44 +161,43 @@ func (d *Decoder) parseString(v reflect.Value) error {
 
 	defer d.buf.Reset()
 
-	read := func(b []byte) {
-		n, err := io.ReadFull(d.r, b)
-		d.Offset += int64(n)
-		if err != nil {
-			checkForUnexpectedEOF(err, d.Offset)
-			panic(&SyntaxError{
-				Offset: d.Offset,
-				What:   errors.New("unexpected I/O error: " + err.Error()),
-			})
+	// The declared length can be anything, so memory is only taken as the data arrives.
+	readString := func() []byte {
+		b := make([]byte, 0, min(length, stringReadSize))
+		for int64(len(b)) < length {
+			start := len(b)
+			b = append(b, make([]byte, min(length-int64(start), stringReadSize))...)
+			n, err := io.ReadFull(d.r, b[start:])
+			d.Offset += int64(n)
+			if err != nil {
+				checkForUnexpectedEOF(err, d.Offset)
+				panic(&SyntaxError{
+					Offset: d.Offset,
+					What:   errors.New("unexpected I/O error: " + err.Error()),
+				})
+			}
 		}
+		return b
 	}
 
 	switch v.Kind() {
 	case reflect.String:
-		b := make([]byte, length)
-		read(b)
-		v.SetString(bytesAsString(b))
+		v.SetString(string(readString()))
 		return nil
 	case reflect.Slice:
 		if v.Type().Elem().Kind() != reflect.Uint8 {
 			break
 		}
-		b := make([]byte, length)
-		read(b)
-		v.SetBytes(b)
+		v.SetBytes(readString())
 		return nil
 	case reflect.Array:
 		if v.Type().Elem().Kind() != reflect.Uint8 {
 			break
 		}
-		d.buf.Grow(int(length))
-		b := d.buf.Bytes()[:length]
-		read(b)
-		reflect.Copy(v, reflect.ValueOf(b))
+		reflect.Copy(v, reflect.ValueOf(readString()))
 		return nil
 	}
-	d.buf.Grow(int(length))
-	read(d.buf.Bytes()[:length])
+	readString()
 	// I believe we return here to support "ignore_unmarshal_type_error".
 	return &UnmarshalTypeError{
 		Value: "string",

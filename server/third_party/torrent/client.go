@@ -568,20 +568,63 @@ func (cl *Client) dopplegangerAddr(addr string) bool {
 	return ok
 }
 
-// Returns a connection over UTP or TCP, whichever is first to connect.
-func (cl *Client) dialFirst(ctx context.Context, addr string) dialResult {
+// How long an established uTP connection waits for the TCP dial to the same peer to succeed.
+const tcpDialGrace = 500 * time.Millisecond
+
+// awaitDials picks the connection to use from left dials in progress, tcpLeft of them over TCP. It
+// also returns how many of the dials have not reported back.
+func awaitDials(results <-chan dialResult, left, tcpLeft int) (dialResult, int) {
+	var utp dialResult
+	var graceOver <-chan time.Time
+	for left > 0 && (utp.Conn == nil || tcpLeft > 0) {
+		select {
+		case dr := <-results:
+			left--
+			overTcp := parseNetworkString(dr.Network).Tcp
+			if overTcp {
+				tcpLeft--
+			}
+			if dr.Conn == nil {
+				continue
+			}
+			if utp.Conn != nil {
+				utp.Conn.Close()
+			}
+			if overTcp {
+				return dr, left
+			}
+			utp = dr
+			graceOver = time.After(tcpDialGrace)
+		case <-graceOver:
+			return utp, left
+		}
+	}
+	return utp, left
+}
+
+// Returns a connection over TCP, or over UTP if TCP fails or isn't there tcpDialGrace after UTP. The Go
+// implementation of UTP is slower than TCP and costs more CPU, so it's only for the peers that
+// can't be connected to otherwise.
+func (cl *Client) dialFirst(ctx context.Context, addr string, onlyUtp bool) dialResult {
 	ctx, cancel := context.WithCancel(ctx)
 	// As soon as we return one connection, cancel the others.
 	defer cancel()
-	left := 0
+	left, tcpLeft := 0, 0
 	resCh := make(chan dialResult, left)
 	func() {
 		cl.lock()
 		defer cl.unlock()
 		cl.eachListener(func(s socket) bool {
 			network := s.Addr().Network()
+			overTcp := parseNetworkString(network).Tcp
+			if overTcp && onlyUtp {
+				return true
+			}
 			if peerNetworkEnabled(parseNetworkString(network), cl.config) {
 				left++
+				if overTcp {
+					tcpLeft++
+				}
 				go func() {
 					cte := cl.config.ConnTracker.Wait(
 						ctx,
@@ -596,7 +639,7 @@ func (cl *Client) dialFirst(ctx context.Context, addr string) dialResult {
 						if cte != nil {
 							cte.Forget()
 						}
-						resCh <- dialResult{}
+						resCh <- dialResult{Network: network}
 						return
 					}
 					c, err := s.dial(ctx, addr)
@@ -631,9 +674,7 @@ func (cl *Client) dialFirst(ctx context.Context, addr string) dialResult {
 	// Wait for a successful connection.
 	func() {
 		defer perf.ScopeTimer()()
-		for ; left > 0 && res.Conn == nil; left-- {
-			res = <-resCh
-		}
+		res, left = awaitDials(resCh, left, tcpLeft)
 	}()
 	// There are still incompleted dials.
 	go func() {
@@ -688,9 +729,9 @@ func (cl *Client) handshakesConnection(ctx context.Context, nc net.Conn, t *Torr
 }
 
 // Returns nil connection and nil error if no connection could be established
-// for valid reasons.
-func (cl *Client) establishOutgoingConnEx(t *Torrent, addr IpPort, ctx context.Context, obfuscatedHeader bool) (c *connection, err error) {
-	dr := cl.dialFirst(ctx, addr.String())
+// for valid reasons. The network is empty if the peer could not be dialed.
+func (cl *Client) establishOutgoingConnEx(t *Torrent, addr IpPort, ctx context.Context, obfuscatedHeader, onlyUtp bool) (c *connection, network string, err error) {
+	dr := cl.dialFirst(ctx, addr.String(), onlyUtp)
 	nc := dr.Conn
 	if nc == nil {
 		return
@@ -700,7 +741,8 @@ func (cl *Client) establishOutgoingConnEx(t *Torrent, addr IpPort, ctx context.C
 			nc.Close()
 		}
 	}()
-	return cl.handshakesConnection(ctx, nc, t, obfuscatedHeader, addr, dr.Network)
+	c, err = cl.handshakesConnection(ctx, nc, t, obfuscatedHeader, addr, dr.Network)
+	return c, dr.Network, err
 }
 
 // Returns nil connection and nil error if no connection could be established
@@ -714,28 +756,39 @@ func (cl *Client) establishOutgoingConn(t *Torrent, addr IpPort) (c *connection,
 	}())
 	defer cancel()
 	obfuscatedHeaderFirst := !cl.config.DisableEncryption && !cl.config.PreferNoEncryption
-	c, err = cl.establishOutgoingConnEx(t, addr, ctx, obfuscatedHeaderFirst)
-	if err != nil {
-		return
-	}
+	c, network, err := cl.establishOutgoingConnEx(t, addr, ctx, obfuscatedHeaderFirst, false)
 	if c != nil {
 		torrent.Add("initiated conn with preferred header obfuscation", 1)
-		return
+		return c, err
 	}
+	if network == "" {
+		return nil, err
+	}
+	overTcp := parseNetworkString(network).Tcp
 	if cl.config.ForceEncryption {
 		// We should have just tried with an obfuscated header. A plaintext
-		// header can't result in an encrypted connection, so we're done.
+		// header can't result in an encrypted connection.
 		if !obfuscatedHeaderFirst {
 			panic(cl.config.EncryptionPolicy)
 		}
-		return
+	} else {
+		// Try again with encryption if we didn't earlier, or without if we did. Also after an
+		// error, because peers hang up when they don't support the header they got.
+		c, _, err = cl.establishOutgoingConnEx(t, addr, ctx, !obfuscatedHeaderFirst, false)
+		if c != nil {
+			torrent.Add("initiated conn with fallback header obfuscation", 1)
+			return c, err
+		}
 	}
-	// Try again with encryption if we didn't earlier, or without if we did.
-	c, err = cl.establishOutgoingConnEx(t, addr, ctx, !obfuscatedHeaderFirst)
-	if c != nil {
-		torrent.Add("initiated conn with fallback header obfuscation", 1)
+	if overTcp && !cl.config.DisableUTP && t.beginUtpOnlyDial() {
+		// Some networks interfere with BitTorrent over TCP only.
+		defer t.endUtpOnlyDial()
+		c, _, err = cl.establishOutgoingConnEx(t, addr, ctx, obfuscatedHeaderFirst, true)
+		if c != nil {
+			torrent.Add("initiated conn with fallback to utp", 1)
+		}
 	}
-	return
+	return c, err
 }
 
 // Called to dial out and run a connection. The addr we're given is already
@@ -1315,6 +1368,13 @@ func (cl *Client) newConnection(nc net.Conn, outgoing bool, remoteAddr IpPort, n
 		r: c.r,
 	}
 	return
+}
+
+// uploadLimiterAllows reports whether the upload rate limiter can ever pass a chunk of the given
+// length. Peers choose the length, and the limiter never grants more than its burst.
+func (cl *Client) uploadLimiterAllows(length pp.Integer) bool {
+	limiter := cl.config.UploadRateLimiter
+	return limiter.Limit() == rate.Inf || length.Int() <= limiter.Burst()
 }
 
 func (cl *Client) onDHTAnnouncePeer(ih metainfo.Hash, ip net.IP, port int, portOk bool) {

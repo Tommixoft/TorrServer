@@ -11,6 +11,9 @@ import (
 	"server/settings"
 )
 
+// readerIdleSeconds is how long after its last read a reader gives its share of the cache to others.
+const readerIdleSeconds = 60
+
 type Reader struct {
 	torrent.Reader
 	offset    int64
@@ -23,6 +26,10 @@ type Reader struct {
 	///Preload
 	lastAccess int64
 	isUse      bool
+	// pendingReads counts the Reads that wait for data. Guarded by mu.
+	pendingReads int
+	// clientGone is set when nobody receives the data anymore. Guarded by mu.
+	clientGone bool
 	mu         sync.Mutex
 }
 
@@ -66,7 +73,7 @@ func (r *Reader) Read(p []byte) (n int, err error) {
 		return
 	}
 	if r.file.Torrent() != nil && r.file.Torrent().Info() != nil {
-		r.readerOn()
+		r.beginRead()
 		n, err = r.Reader.Read(p)
 
 		// samsung tv fix xvid/divx
@@ -88,7 +95,7 @@ func (r *Reader) Read(p []byte) (n int, err error) {
 		//}
 
 		r.offset += int64(n)
-		r.lastAccess = time.Now().Unix()
+		r.endRead()
 	} else {
 		log.TLogln("Torrent closed and readed")
 	}
@@ -176,31 +183,66 @@ func (r *Reader) getResumeRange() Range {
 	return Range{r.getPieceNum(start), r.getPieceNum(end), r.file}
 }
 
+func (r *Reader) beginRead() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.pendingReads++
+	r.activate()
+}
+
+func (r *Reader) endRead() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.pendingReads--
+	r.lastAccess = time.Now().Unix()
+}
+
 func (r *Reader) checkReader() {
-	if time.Now().Unix() > r.lastAccess+60 && r.cache.Readers() > 1 {
-		r.readerOff()
-	} else {
-		r.readerOn()
+	hasOtherReaders := r.cache.Readers() > 1
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	readRecently := time.Now().Unix() <= r.lastAccess+readerIdleSeconds
+	switch {
+	case readRecently:
+		r.activate()
+	case r.pendingReads == 0 && hasOtherReaders:
+		// The player stopped reading, for example on pause.
+		r.deactivate()
+	case r.pendingReads > 0 && r.clientGone:
+		// Ends the Read that a disconnected player left waiting, and with it the stream. It would
+		// keep the torrent open and hold on to a share of the cache.
+		r.Reader.Close()
+	default:
+		// A Read that waits for data can take as long as it needs. Deactivating the reader would
+		// move it away from that data, which would then never be downloaded.
+		r.activate()
 	}
+}
+
+// ClientGone tells the reader that its player disconnected.
+func (r *Reader) ClientGone() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.clientGone = true
 }
 
 func (r *Reader) readerOn() {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	r.activate()
+}
+
+func (r *Reader) activate() {
 	if !r.isUse {
-		if pos, err := r.Reader.Seek(0, io.SeekCurrent); err == nil && pos == 0 {
-			r.Reader.Seek(r.offset, io.SeekStart)
-		}
-		r.SetReadahead(r.readahead)
+		r.Reader.Seek(r.offset, io.SeekStart)
 		r.isUse = true
+		r.SetReadahead(r.readahead)
 	}
 }
 
-func (r *Reader) readerOff() {
-	r.mu.Lock()
-	defer r.mu.Unlock()
+func (r *Reader) deactivate() {
 	if r.isUse {
-		r.SetReadahead(0)
+		r.Reader.SetReadahead(0)
 		r.isUse = false
 		if r.offset > 0 {
 			r.Reader.Seek(0, io.SeekStart)

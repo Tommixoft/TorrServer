@@ -65,6 +65,10 @@ type Cache struct {
 
 	pieceLength int64
 	pieceCount  int
+	// useDisk is fixed for the life of the cache. The setting can change while
+	// the torrent is still downloading, and its pieces only have the storage
+	// they were created with.
+	useDisk bool
 
 	// pieces is indexed by piece id and immutable after Init; muPieces guards
 	// the slice header itself (nilled in Close), so holders of a snapshot may
@@ -123,7 +127,8 @@ func (c *Cache) Init(info *metainfo.Info, hash metainfo.Hash) {
 	c.pieceCount = info.NumPieces()
 	c.hash = hash
 
-	if settings.BTsets.UseDisk {
+	c.useDisk = settings.BTsets.UseDisk
+	if c.useDisk {
 		name := filepath.Join(settings.BTsets.TorrentsSavePath, hash.HexString())
 		err := os.MkdirAll(name, 0o777)
 		if err != nil {
@@ -133,7 +138,7 @@ func (c *Cache) Init(info *metainfo.Info, hash metainfo.Hash) {
 
 	pieces := make([]*Piece, c.pieceCount)
 	for i := range pieces {
-		pieces[i] = NewPiece(i, c)
+		pieces[i] = NewPiece(i, info.Piece(i).Length(), c)
 	}
 	c.muPieces.Lock()
 	c.pieces = pieces
@@ -520,7 +525,10 @@ func (c *Cache) setLoadPriority(ranges []Range) {
 				want.apply(c.torrent.Piece(i))
 				c.prioritized[i] = want
 			}
-			limit++
+			// Data left by an earlier run most likely needs no download.
+			if !pieces[i].unverified.Load() {
+				limit++
+			}
 		}
 	}
 }

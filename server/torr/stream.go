@@ -1,7 +1,7 @@
 package torr
 
 import (
-	// "context"
+	"context"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -90,6 +90,8 @@ func (t *Torrent) Stream(fileID int, req *http.Request, resp http.ResponseWriter
 	}
 	// Ensure reader is always closed
 	defer t.CloseReader(reader)
+	stopWatchingClient := context.AfterFunc(req.Context(), reader.ClientGone)
+	defer stopWatchingClient()
 
 	if sets.BTsets.ResponsiveMode {
 		reader.SetResponsive()

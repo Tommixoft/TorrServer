@@ -17,7 +17,7 @@ func chokeFixture(pieces int) *connection {
 	cn := &connection{t: t, PeerChoked: true, Choked: true, peerSentHaveAll: true, PeerMaxRequests: 128}
 	t.conns = map[*connection]struct{}{cn: {}}
 	for i := range t.pieces {
-		t.pieces[i] = Piece{t: t, index: pieceIndex(i)}
+		t.pieces[i] = Piece{t: t, index: pieceIndex(i), storageCompletionOk: true}
 		t.pendingPieces.Set(i, i)
 		cn.pieceRequestOrder.Set(i, i)
 	}

@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"os"
 	"sync"
+	"sync/atomic"
 	"text/tabwriter"
 	"time"
 	"unsafe"
@@ -55,7 +56,9 @@ type Torrent struct {
 	// How long to avoid duplicating a pending request.
 	duplicateRequestTimeout time.Duration
 
-	closed   missinggo.Event
+	closed missinggo.Event
+	// Set with closed, for code that doesn't hold the Client lock.
+	closing  atomic.Bool
 	infoHash metainfo.Hash
 	pieces   []Piece
 	// Values are the piece indices that changed.
@@ -88,8 +91,10 @@ type Torrent struct {
 	maxEstablishedConns int
 	// Set of addrs to which we're attempting to connect. Connections are
 	// half-open until all handshakes are completed.
-	halfOpen    map[string]Peer
-	fastestConn *connection
+	halfOpen map[string]Peer
+	// Half-open attempts that only try uTP.
+	utpOnlyDials int
+	fastestConn  *connection
 
 	// Reserve of peers to connect to. A peer can be both here and in the
 	// active connections if were told about the peer after connecting with
@@ -130,6 +135,9 @@ type Torrent struct {
 	completedPieces bitmap.Bitmap
 	// Pieces that need to be hashed.
 	piecesQueuedForHash bitmap.Bitmap
+	// Pieces that wait for the check of the data that storage already had.
+	scheduledChecks map[pieceIndex]piecePriority
+	runningChecks   int
 
 	// A pool of piece priorities []int for assignment to new connections.
 	// These "inclinations" are used to give connections preference for
@@ -278,9 +286,13 @@ func (t *Torrent) metadataPieceCount() int {
 	return (len(t.metadataBytes) + (1 << 14) - 1) / (1 << 14)
 }
 
+// Peers choose the piece number, so it can be anything an int holds.
 func (t *Torrent) haveMetadataPiece(piece int) bool {
+	if piece < 0 || piece >= t.metadataPieceCount() {
+		return false
+	}
 	if t.haveInfo() {
-		return (1<<14)*piece < len(t.metadataBytes)
+		return true
 	} else {
 		return piece < len(t.metadataCompletedChunks) && t.metadataCompletedChunks[piece]
 	}
@@ -373,11 +385,6 @@ func (t *Torrent) onSetInfo() {
 	}
 	for i := range t.pieces {
 		t.updatePieceCompletion(pieceIndex(i))
-		p := &t.pieces[i]
-		if !p.storageCompletionOk {
-			t.logger.WithDefaultLevel(log.Debug).Printf("piece %s completion unknown, queueing check", p)
-			t.queuePieceCheck(pieceIndex(i))
-		}
 	}
 	t.cl.event.Broadcast()
 	t.gotMetainfo.Set()
@@ -685,6 +692,7 @@ func (t *Torrent) numPiecesCompleted() (num int) {
 
 func (t *Torrent) close() (err error) {
 	t.closed.Set()
+	t.closing.Store(true)
 	t.tickleReaders()
 	if t.storage != nil {
 		t.storageLock.Lock()
@@ -756,9 +764,12 @@ func (t *Torrent) hashPiece(piece pieceIndex) (ret metainfo.Hash) {
 	p.waitNoPendingWrites()
 	ip := t.info.Piece(int(piece))
 	pl := ip.Length()
-	n, err := io.Copy(hash, io.NewSectionReader(t.pieces[piece].Storage(), 0, pl))
+	n, err := io.Copy(hash, closingReader{io.NewSectionReader(t.pieces[piece].Storage(), 0, pl), &t.closing})
 	if n == pl {
 		missinggo.CopyExact(&ret, hash.Sum(nil))
+		return
+	}
+	if err == errTorrentClosing {
 		return
 	}
 	// A short read with no error still means the piece couldn't be fully read.
@@ -813,7 +824,7 @@ func (t *Torrent) wantPieceIndex(index pieceIndex) bool {
 		return false
 	}
 	p := &t.pieces[index]
-	if p.queuedForHash() {
+	if p.queuedForHash() || p.awaitsInitialCheck() {
 		return false
 	}
 	if p.hashing {
@@ -938,6 +949,11 @@ func (t *Torrent) updatePiecePriority(piece pieceIndex) {
 	p := &t.pieces[piece]
 	newPrio := p.uncachedPriority()
 	// t.logger.Printf("torrent %p: piece %d: uncached priority: %v", t, piece, newPrio)
+	if !p.storageCompletionOk && p.initialCheck == initialCheckNotStarted {
+		t.updateInitialCheck(piece, newPrio)
+		// Storage may have the data already, so nothing is requested before the check.
+		newPrio = PiecePriorityNone
+	}
 	if newPrio == PiecePriorityNone {
 		if !t.pendingPieces.Remove(bitmap.BitIndex(piece)) {
 			return
@@ -1046,6 +1062,26 @@ func (t *Torrent) maxHalfOpen() int {
 	// We want to allow some experimentation with new peers, and to try to
 	// upset an oversupply of received connections.
 	return int(min(max(5, extraIncoming)+establishedHeadroom, int64(t.cl.config.HalfOpenConnsPerTorrent)))
+}
+
+// Waiting for a uTP answer holds a half-open slot, and most peers that hang up on TCP won't answer.
+// This many slots can be spent on it while other peers wait to be dialed.
+const maxUtpOnlyDials = 4
+
+func (t *Torrent) beginUtpOnlyDial() bool {
+	t.cl.lock()
+	defer t.cl.unlock()
+	if t.peers.Len() != 0 && t.utpOnlyDials >= maxUtpOnlyDials {
+		return false
+	}
+	t.utpOnlyDials++
+	return true
+}
+
+func (t *Torrent) endUtpOnlyDial() {
+	t.cl.lock()
+	defer t.cl.unlock()
+	t.utpOnlyDials--
 }
 
 func (t *Torrent) openNewConns() {
@@ -1489,6 +1525,17 @@ func (t *Torrent) statsLocked() (ret TorrentStats) {
 	return
 }
 
+// hasManySources reports whether more than maxSourcesForDistantTimeout peers can send wanted pieces.
+func (t *Torrent) hasManySources() bool {
+	sources := 0
+	for c := range t.conns {
+		if !c.PeerChoked && c.peerHasWantedPieces() {
+			sources++
+		}
+	}
+	return sources > maxSourcesForDistantTimeout
+}
+
 // The total number of peers in the torrent.
 func (t *Torrent) numTotalPeers() int {
 	peers := make(map[string]struct{})
@@ -1698,6 +1745,7 @@ func (t *Torrent) verifyPiece(piece pieceIndex) {
 	p := &t.pieces[piece]
 	defer func() {
 		p.numVerifies++
+		t.initialCheckEnded(p)
 		cl.event.Broadcast()
 	}()
 	for p.hashing || t.storage == nil {

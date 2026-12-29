@@ -45,6 +45,8 @@ type reader struct {
 	// We cache this so that changes can be detected, and bubbled up to the Torrent only as
 	// required.
 	pieces pieceRange
+	// Ends a Read that waits for data. Guarded by the Client lock.
+	closed bool
 }
 
 var _ io.ReadCloser = (*reader)(nil)
@@ -173,6 +175,10 @@ func (r *reader) waitAvailable(pos, wanted int64, ctxErr *error, wait bool) (ava
 			err = errors.New("torrent closed")
 			return
 		}
+		if r.closed {
+			err = errors.New("reader closed")
+			return
+		}
 		if *ctxErr != nil {
 			err = *ctxErr
 			return
@@ -239,7 +245,12 @@ func (r *reader) readOnceAt(b []byte, pos int64, ctxErr *error) (n int, err erro
 func (r *reader) Close() error {
 	r.t.cl.lock()
 	defer r.t.cl.unlock()
+	if r.closed {
+		return nil
+	}
+	r.closed = true
 	r.t.deleteReader(r)
+	r.t.tickleReaders()
 	return nil
 }
 
