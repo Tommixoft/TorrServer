@@ -43,7 +43,6 @@ isAuthPass=""
 
 # Constants
 readonly REPO_URL="https://github.com/Tommixoft/TorrServer"
-readonly REPO_API_URL="https://api.github.com/repos/Tommixoft/TorrServer"
 readonly VERSION_PREFIX="MatriX"
 readonly VERSION_SUFFIX="-Tommix"
 readonly BINARY_NAME_PREFIX="TorrServer-linux"
@@ -727,40 +726,50 @@ systemctlCmd() {
 #     VERSION MANAGEMENT
 #############################################
 
+# Versions are read from the website, because api.github.com allows only 60 requests an hour per IP address
 getLatestRelease() {
-  curl -s --connect-timeout 10 --max-time 30 "${REPO_API_URL}/releases/latest" |
-  grep -iE '"tag_name":|"version":' |
-  sed -E 's/.*"([^"]+)".*/\1/' |
-  head -n1
+  local release_url
+  release_url=$(curl -sS -o /dev/null -w '%{redirect_url}' --connect-timeout 10 --max-time 30 "${REPO_URL}/releases/latest" || true)
+
+  if [[ "$release_url" == */releases/tag/* ]]; then
+    echo "${release_url##*/}"
+  fi
 }
 
+# Prints nothing when the version has no release, and fails when GitHub gives no clear answer
 getSpecificRelease() {
   local version="$1"
   local tag_name
   tag_name=$(getVersionTag "$version")
-  local response
-  response=$(curl -s --connect-timeout 10 --max-time 30 "${REPO_API_URL}/releases/tags/$tag_name")
+  local http_code
+  # A tag page also exists while the release is still being built, so look for the file
+  http_code=$(curl -sSI -o /dev/null -w '%{http_code}' --connect-timeout 10 --max-time 30 "$(buildDownloadUrl "$tag_name" "$(getBinaryName)")" || true)
 
-  if grep -q '"tag_name"' <<< "$response"; then
-    echo "$tag_name"
-  else
-    echo ""
-  fi
+  case "$http_code" in
+    200|302) echo "$tag_name" ;;
+    404) ;;
+    *) return 1 ;;
+  esac
 }
 
 getTargetVersion() {
-  if [[ -n "$specificVersion" ]]; then
   local target_release
-  target_release=$(getSpecificRelease "$specificVersion")
-    if [[ -z "$target_release" ]]; then
+
+  if [[ -n "$specificVersion" ]]; then
+    if target_release=$(getSpecificRelease "$specificVersion") && [[ -z "$target_release" ]]; then
       echo " - $(colorize red "$(msg version_not_found "$specificVersion")")" >&2
       echo " - $(msg check_versions)" >&2
       exit 1
     fi
-    echo "$target_release"
   else
-    getLatestRelease
+    target_release=$(getLatestRelease)
   fi
+
+  if [[ -z "$target_release" ]]; then
+    echo " - $(colorize red "$(msg no_version_info)")" >&2
+    exit 1
+  fi
+  echo "$target_release"
 }
 
 downloadBinary() {
@@ -1254,14 +1263,11 @@ checkInstalledVersion() {
   local binName
   binName=$(getBinaryName)
   local target_version
-  target_version=$(getTargetVersion)
-  local installed_version
-  installed_version="$("$dirInstall/$binName" --version 2>/dev/null | awk '{print $2}')"
-
-  if [[ -z "$target_version" ]]; then
-    echo " - $(msg no_version_info)"
+  if ! target_version=$(getTargetVersion); then
     exit 1
   fi
+  local installed_version
+  installed_version="$("$dirInstall/$binName" --version 2>/dev/null | awk '{print $2}')"
 
   if [[ "$target_version" == "$installed_version" ]]; then
     if [[ -n "$specificVersion" ]]; then
