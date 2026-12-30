@@ -114,27 +114,38 @@ For other platforms, see [Development](#development).
 
 ### Install as a service
 
-[`installTorrServerLinux.sh`](installTorrServerLinux.sh) and [`installTorrServerMac.sh`](installTorrServerMac.sh) set up a service, but **they download the original TorrServer from YouROK/TorrServer, not this fork**.
+The install scripts download the latest release of this fork and set it up as a service.
 
-On Linux with systemd, you can let the script create the service and then replace the program with this fork. This example is for amd64 and starts in the repository root, with the downloaded file in the same folder:
+**Linux with systemd**
 
 ```bash
-sudo bash ./installTorrServerLinux.sh --install
-sudo systemctl stop torrserver
-sudo cp TorrServer-linux-amd64 /opt/torrserver/TorrServer-linux-amd64
-sudo systemctl start torrserver
+curl -fsSLO https://raw.githubusercontent.com/Tommixoft/TorrServer/master/installTorrServerLinux.sh
+sudo bash ./installTorrServerLinux.sh
 ```
 
-Don't run the script with `--update` or `--down` afterwards, because that puts the original back. To update, repeat the last three commands with a new download.
+**macOS**
 
-Other useful commands:
+```bash
+curl -fsSLO https://raw.githubusercontent.com/Tommixoft/TorrServer/master/installTorrServerMac.sh
+bash ./installTorrServerMac.sh
+```
+
+If the original TorrServer is already installed with its script, run this one with `--update`. It replaces the program with this fork and keeps the settings.
+
+Without a command the script asks what to do. The commands are:
 
 | Command | Description |
 | --- | --- |
-| `--reconfigure` | Change port, authentication, read-only mode, logging and BBR |
-| `--change-user USER` | Run the service as `root` or `torrserver` |
+| `--install [VERSION]` | Install the latest version, or a specific one such as `300`. Doesn't replace an installed one, use `--update` for that |
+| `--update` | Update to the latest version |
+| `--check` | Check for a new version |
+| `--down VERSION` | Go back to an older version |
+| `--reconfigure` | Change settings such as port, authentication and read-only mode |
+| `--change-user USER` | Run the service as `root` or `torrserver`, Linux only |
 | `--remove` | Uninstall, including torrents and settings |
 | `--help` | Show all commands |
+
+Add `--gst` to install the [GStreamer](#gstreamer) build (amd64 and arm64 only), or `--silent` to use the defaults without questions.
 
 To write the service yourself, start from [`torrserver.service`](torrserver.service).
 
@@ -189,6 +200,10 @@ services:
 | `TS_PROXYURL`, `TS_PROXYMODE` | Proxy for BitTorrent traffic, same values as `--proxyurl` and `--proxymode` |
 | `TS_MAX_SIZE` | Max allowed stream size in bytes |
 | `TS_WEBDAV_ENABLE` | `1` enables WebDAV |
+| `TS_TELEGRAM_TOKEN` | [Telegram bot](server/tgbot/README.md) token |
+| `TS_FUSE_PATH` | FUSE mount path. Start the container with `--device /dev/fuse --cap-add SYS_ADMIN --security-opt apparmor=unconfined`. The last option is needed on systems with AppArmor, such as Ubuntu and Debian. If the mount fails, the container stops |
+
+The `MatriX.300-Tommix` image doesn't start when `TS_TELEGRAM_TOKEN` or `TS_FUSE_PATH` is set. Use a newer one, or `ghcr.io/tommixoft/torrserver:master`, which is built from the latest code.
 
 #### Build the image yourself
 
@@ -291,7 +306,18 @@ cd server
 CC="$NDK_TOOLCHAIN/bin/armv7a-linux-androideabi21-clang" CGO_ENABLED=1 GOOS=android GOARCH=arm GOARM=7 go build -overlay="$OVERLAY" -tags=nosqlite -trimpath -ldflags="-s -w -checklinkname=0" -o ../dist/TorrServer-android-arm7 ./cmd
 ```
 
-[`build-all.sh`](build-all.sh) builds every platform on Linux or macOS. Set `NDK_TOOLCHAIN` in it to your own NDK path first. Pushing a tag to GitHub runs the [release workflow](.github/workflows/ts_release.yml), which builds the same set and creates a release.
+[`build-all.sh`](build-all.sh) builds every platform on Linux or macOS. Set `NDK_TOOLCHAIN` in it to your own NDK path first. Local builds are for testing, releases are built by GitHub.
+
+### Make a release
+
+Push a tag named `MatriX.<number>-Tommix`:
+
+```bash
+git tag MatriX.301-Tommix
+git push origin MatriX.301-Tommix
+```
+
+GitHub then [builds every platform](.github/workflows/ts_release.yml), creates the release with the files, and publishes the [Docker image](.github/workflows/docker_image.yml). The tag becomes the version shown by the server. Keep its form, because the install scripts and client apps depend on it.
 
 ### Swagger
 
@@ -408,7 +434,7 @@ GStreamer support is available only in a binary compiled with the `gst` build ta
 | `TorrServer-gst-<os>-<arch>` | Yes - `/gst/*` routes, remuxing, and transcoding |
 | `TorrServer-<os>-<arch>` | No - `GET /gst/settings` reports `built_in: false` |
 
-Download a `TorrServer-gst-*` file from the [latest release](https://github.com/Tommixoft/TorrServer/releases/latest), or build it from the repository root:
+Use the `--gst` option of the install scripts, download a `TorrServer-gst-*` file from the [latest release](https://github.com/Tommixoft/TorrServer/releases/latest), or build it from the repository root:
 
 ```bash
 cd server
