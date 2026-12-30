@@ -1,391 +1,315 @@
-<p align="center" style="text-align: center">
-  <img src="https://github.com/YouROK/TorrServer/assets/144587546/53f7175a-cda4-4a06-86b6-2ac07582dcf1" width="33%"><br/>
+<p align="center">
+  <img src="web/public/logo.png" alt="TorrServer" width="160">
 </p>
 
 <p align="center">
-  Simple and powerful tool for streaming torrents.
+  Torrent streaming server, a fork of <a href="https://github.com/YouROK/TorrServer">YouROK/TorrServer</a> focused on faster and more stable streaming.
   <br/>
   <br/>
-  <a href="https://github.com/YouROK/TorrServer/blob/master/LICENSE">
-    <img alt="GitHub" src="https://img.shields.io/github/license/YouROK/TorrServer"/>
+  <a href="https://github.com/Tommixoft/TorrServer/releases/latest">
+    <img alt="Latest release" src="https://img.shields.io/github/v/release/Tommixoft/TorrServer?label=release"/>
   </a>
-  <a href="https://goreportcard.com/report/github.com/YouROK/TorrServer">
-    <img src="https://goreportcard.com/badge/github.com/YouROK/TorrServer" />
+  <a href="https://github.com/Tommixoft/TorrServer/releases">
+    <img alt="Downloads" src="https://img.shields.io/github/downloads/Tommixoft/TorrServer/total"/>
   </a>
-  <a href="https://pkg.go.dev/github.com/YouROK/TorrServer">
-    <img src="https://pkg.go.dev/badge/github.com/YouROK/TorrServer.svg" alt="Go Reference"/>
+  <a href="LICENSE">
+    <img alt="License" src="https://img.shields.io/github/license/Tommixoft/TorrServer"/>
   </a>
-  <a href="https://github.com/YouROK/TorrServer/issues">
-    <img src="https://img.shields.io/badge/contributions-welcome-brightgreen.svg?style=flat" alt="CodeFactor" />
+  <a href="server/go.mod">
+    <img alt="Go version" src="https://img.shields.io/github/go-mod/go-version/Tommixoft/TorrServer?filename=server/go.mod"/>
   </a>
-  <a href="https://github.com/YouROK/TorrServer/actions/workflows/docker_image.yml" rel="nofollow">
-    <img src="https://img.shields.io/github/actions/workflow/status/YouROK/TorrServer/docker_image.yml?logo=Github" alt="Build" />
+  <a href="https://github.com/Tommixoft/TorrServer/actions/workflows/docker_image.yml">
+    <img alt="Docker build" src="https://img.shields.io/github/actions/workflow/status/Tommixoft/TorrServer/docker_image.yml?branch=master&label=docker&logo=github"/>
   </a>
-  <a href="https://github.com/YouROK/TorrServer/releases" rel="nofollow">
-    <img alt="GitHub release (latest SemVer)" src="https://img.shields.io/github/v/release/YouROK/TorrServer?label=version"/>
-  </a>
-  <a href="https://github.com/YouROK/TorrServer/tags" rel="nofollow">
-    <img alt="GitHub tag (latest SemVer pre-release)" src="https://img.shields.io/github/v/tag/YouROK/TorrServer?include_prereleases&label=pre-release"/>
+  <a href="https://github.com/Tommixoft/TorrServer/commits/master">
+    <img alt="Last commit" src="https://img.shields.io/github/last-commit/Tommixoft/TorrServer"/>
   </a>
 </p>
 
 ## Introduction
 
-TorrServer is a program that allows users to view torrents online without the need for preliminary file downloading.
-The core functionality of TorrServer includes caching torrents and subsequent data transfer via the HTTP protocol,
-allowing the cache size to be adjusted according to the system parameters and the user's internet connection speed.
+TorrServer lets you watch torrents without downloading them first. It caches the parts being played and serves them over HTTP to any player. The cache size can be set to suit the device and the connection.
 
-## AI Documentation
+This fork is based on the original **MatriX.144.1** and reports its version as `MatriX.300-Tommix`.
 
-[![Ask DeepWiki](https://deepwiki.com/badge.svg)](https://deepwiki.com/YouROK/TorrServer)
+## What is different in this fork
+
+- **Playback:** fixes for corrupted video after seeking, incomplete pieces played from the disk cache, and playback that froze after a long stall.
+- **Speed:** requests to each peer follow its current speed and latency, TCP is preferred over uTP, and peers that reject an encrypted handshake are retried without encryption.
+- **Peers:** the default connection limit is 40 instead of 25, and the search for new peers keeps running during playback.
+- **Upload:** seeding is on unless uploading is disabled in the settings, because it keeps peers connected. Without an upload limit of your own it is capped at 128 KB/s.
+- **One torrent at a time:** starting playback or preload closes the other active torrents to free memory and connections. Saved torrents stay in the list.
+- **Memory:** cache buffers are reused, and several leaks are fixed.
+- **Stability:** malformed messages from peers no longer crash the server.
+- **Builds:** Go 1.27.5 with updated libraries, and a workaround for 32-bit builds that [Android 8-10 kills at start](https://github.com/golang/go/issues/83366).
+
+The torrent library is included in this repository. Its changes are listed in [CHANGES-TORRSERVER.md](server/third_party/torrent/CHANGES-TORRSERVER.md).
 
 ## Features
 
-- Caching
-- Streaming
-- Local and Remote Server
-- Viewing torrents on various devices
-- Integration with other apps through API
+- Streaming with a memory or disk cache
+- Local and remote server
+- Web interface for any modern browser
+- HTTP API for other apps
 - Torznab search (Jackett, Prowlarr, and similar indexer managers)
-- Cross-browser modern web interface
-- Optional DLNA server
-- Optional GStreamer HLS remuxing and transcoding (`-gst` builds from release 141.10)
+- Optional DLNA server, WebDAV and FUSE mount
+- Optional [Telegram bot](server/tgbot/README.md)
+- Optional GStreamer HLS remuxing and transcoding (`gst` builds)
 
 ## Getting Started
 
-### Installation
+### Download
 
-Download the application for the required platform in the [releases](https://github.com/YouROK/TorrServer/releases) page. After installation, open the link <http://127.0.0.1:8090> in the browser.
+Get the file for your device from the [latest release](https://github.com/Tommixoft/TorrServer/releases/latest):
 
-Standard binaries are named `TorrServer-<platform>-<arch>` (for example, `TorrServer-linux-amd64`). From release **141.10**, optional **GStreamer (gst)** builds are named `TorrServer-gst-<platform>-<arch>`. Supported gst targets are Windows amd64, Linux amd64/arm64, and macOS amd64/arm64. The install scripts below can install either variant when the matching release asset is available.
+| Device | File |
+| --- | --- |
+| Windows 64-bit | `TorrServer-windows-amd64.exe` |
+| Windows 32-bit | `TorrServer-windows-386.exe` |
+| Linux 64-bit PC or server | `TorrServer-linux-amd64` |
+| Linux 32-bit PC | `TorrServer-linux-386` |
+| Linux ARM 64-bit | `TorrServer-linux-arm64` |
+| Linux ARMv7 | `TorrServer-linux-arm7` |
+| Older Linux ARM (v5, v6) | `TorrServer-linux-arm5` |
 
-#### Windows
-
-Run `TorrServer-windows-amd64.exe`.
-
-#### Linux
-
-**Interactive install** (download first — preferred):
+On Windows, run the file. On Linux, make it executable first:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/YouROK/TorrServer/master/installTorrServerLinux.sh -o installTorrServerLinux.sh && chmod 755 installTorrServerLinux.sh && sudo bash ./installTorrServerLinux.sh
+curl -fLO https://github.com/Tommixoft/TorrServer/releases/latest/download/TorrServer-linux-amd64
+chmod +x TorrServer-linux-amd64
+./TorrServer-linux-amd64
 ```
 
-Other interactive one-liners (avoid `curl | sudo bash`, which hangs on modern `sudo` with `use_pty`):
+Then open <http://127.0.0.1:8090> in a browser. The database and settings are kept in the folder the server is started from, unless `--path` is set.
+
+### Build from source
+
+You need Git and [Go](https://go.dev/doc/install) 1.26.10 or newer. Go downloads 1.27.5 for the build when an older one is installed. The web interface is already included, so Node.js isn't needed.
+
+**Linux and macOS**
 
 ```bash
-sudo bash -c "$(curl -fsSL https://raw.githubusercontent.com/YouROK/TorrServer/master/installTorrServerLinux.sh)"
+git clone https://github.com/Tommixoft/TorrServer.git
+cd TorrServer/server
+CGO_ENABLED=0 go build -tags=nosqlite -trimpath -ldflags="-s -w -checklinkname=0" -o ../dist/TorrServer ./cmd
+../dist/TorrServer
 ```
 
-```bash
-sudo bash <(curl -fsSL https://raw.githubusercontent.com/YouROK/TorrServer/master/installTorrServerLinux.sh)
+**Windows (PowerShell)**
+
+```powershell
+git clone https://github.com/Tommixoft/TorrServer.git
+cd TorrServer\server
+$env:CGO_ENABLED = "0"
+go build -tags=nosqlite -trimpath -ldflags="-s -w -checklinkname=0" -o ..\dist\TorrServer.exe .\cmd
+..\dist\TorrServer.exe
 ```
 
-**Non-interactive** pipe is fine when there are no prompts:
+For other platforms, see [Development](#development).
+
+### Install as a service
+
+[`installTorrServerLinux.sh`](installTorrServerLinux.sh) and [`installTorrServerMac.sh`](installTorrServerMac.sh) set up a service, but **they download the original TorrServer from YouROK/TorrServer, not this fork**.
+
+On Linux with systemd, you can let the script create the service and then replace the program with this fork. This example is for amd64 and starts in the repository root, with the downloaded file in the same folder:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/YouROK/TorrServer/master/installTorrServerLinux.sh | sudo bash -s -- --install --silent
+sudo bash ./installTorrServerLinux.sh --install
+sudo systemctl stop torrserver
+sudo cp TorrServer-linux-amd64 /opt/torrserver/TorrServer-linux-amd64
+sudo systemctl start torrserver
 ```
 
-The script supports interactive and non-interactive installation, configuration, updates, and removal. When running the script interactively, you can:
+Don't run the script with `--update` or `--down` afterwards, because that puts the original back. To update, repeat the last three commands with a new download.
 
-- **Install/Update**: Choose to install or update TorrServer
-- **GStreamer build**: For releases 141.10+ on amd64/arm64, choose the gst build with transcoding support (or pass `--gst`)
-- **Reconfigure**: If TorrServer is already installed, you'll be prompted to reconfigure settings (port, auth, read-only mode, logging, BBR)
-- **Uninstall**: Type `Delete` (or `Удалить` in Russian) to uninstall TorrServer
+Other useful commands:
 
-**Command-line examples:**
+| Command | Description |
+| --- | --- |
+| `--reconfigure` | Change port, authentication, read-only mode, logging and BBR |
+| `--change-user USER` | Run the service as `root` or `torrserver` |
+| `--remove` | Uninstall, including torrents and settings |
+| `--help` | Show all commands |
 
-- Install a specific version:
+To write the service yourself, start from [`torrserver.service`](torrserver.service).
 
-  ```bash
-  sudo bash ./installTorrServerLinux.sh --install 135 --silent
-  ```
+### Docker
 
-- Update to latest version:
-
-  ```bash
-  sudo bash ./installTorrServerLinux.sh --update --silent
-  ```
-
-- Install GStreamer build (141.10+):
-
-  ```bash
-  sudo bash ./installTorrServerLinux.sh --install --gst
-  sudo bash ./installTorrServerLinux.sh --update --gst --silent
-  ```
-
-- Reconfigure settings interactively:
-
-  ```bash
-  sudo bash ./installTorrServerLinux.sh --reconfigure
-  ```
-
-- Check for updates:
-
-  ```bash
-  sudo bash ./installTorrServerLinux.sh --check
-  ```
-
-- Downgrade to a specific version:
-
-  ```bash
-  sudo bash ./installTorrServerLinux.sh --down 135
-  ```
-
-- Remove/uninstall:
-
-  ```bash
-  sudo bash ./installTorrServerLinux.sh --remove --silent
-  ```
-
-- Change the systemd service user:
-
-  ```bash
-  sudo bash ./installTorrServerLinux.sh --change-user root --silent
-  ```
-
-**All available commands:**
-
-- `--install [VERSION]` - Install latest or specific version
-- `--update` - Update to latest version
-- `--reconfigure` - Reconfigure TorrServer settings (port, auth, read-only mode, logging, BBR)
-- `--check` - Check for updates (version info only)
-- `--down VERSION` - Downgrade to specific version
-- `--remove` - Uninstall TorrServer
-- `--change-user USER` - Change service user (root|torrserver)
-- `--gst` - Install GStreamer build with transcoding support (141.10+, amd64/arm64 only)
-- `--root` - Run service as root user
-- `--silent` - Non-interactive mode with defaults
-- `--help` - Show help message
-
-#### macOS
-
-Run in Terminal.app
+There is no published image yet, so build it from this repository:
 
 ```bash
-curl -s https://raw.githubusercontent.com/YouROK/TorrServer/master/installTorrServerMac.sh -o installTorrServerMac.sh && chmod 755 installTorrServerMac.sh && bash ./installTorrServerMac.sh
+git clone https://github.com/Tommixoft/TorrServer.git
+cd TorrServer
+docker build --build-arg VERSION=MatriX.300-Tommix -t torrserver .
 ```
 
-The macOS install script supports the same commands as the Linux script, including `--install`, `--update`, `--remove`, `--reconfigure`, and `--gst` for the GStreamer build (141.10+).
+On Windows, clone with `git clone -c core.autocrlf=false https://github.com/Tommixoft/TorrServer.git`. Otherwise Git can change the line endings of the start script, and the container stops with `/docker-entrypoint.sh: not found`.
 
-**Command-line examples:**
+Keep the `MatriX.<number>` form in `VERSION`, client apps read it to detect what the server supports.
 
-- Install latest version:
-
-  ```bash
-  bash ./installTorrServerMac.sh --install
-  ```
-
-- Install GStreamer build:
-
-  ```bash
-  bash ./installTorrServerMac.sh --install --gst
-  ```
-
-- Update silently:
-
-  ```bash
-  bash ./installTorrServerMac.sh --update --silent
-  ```
-
-Alternative install script for Intel Macs: <https://github.com/dancheskus/TorrServerMacInstaller>
-
-#### IOCage Plugin (Unofficial)
-
-On FreeBSD (TrueNAS/FreeNAS) you can use this plugin: <https://github.com/filka96/iocage-plugin-TorrServer>
-
-#### NAS Systems (Unofficial)
-
-- Several releases are available through this link: <https://github.com/vladlenas>
-- **Synology NAS** packages repo source: <https://grigi.lt>
-
-### Server args
-
-- `--port PORT`, `-p PORT` - web server port (default 8090)
-- `--ip IP`, `-i IP` - web server bind addr (repeatable; default empty binds to all interfaces)
-- `--ssl` - enables HTTPS for web server
-- `--sslport PORT` -  web server https port (default 8091). If not set, will be taken from db (if stored previously) or the default will be used.
-- `--sslcert PATH` -  path to SSL cert file. If not set, will be taken from db (if stored previously) or default self-signed certificate/key will be generated.
-- `--sslkey PATH` - path to SSL key file. If not set, will be taken from db (if stored previously) or default self-signed certificate/key will be generated.
-- `--force-https` - with `--ssl`, the HTTP listener (`--port`) answers only with **307 Temporary Redirect** to the same path on HTTPS (`--sslport`). The web UI and API are served on HTTPS only; nothing is served on HTTP except redirects. Requires `--ssl` (startup fails if `--force-https` is set without `--ssl`). Default is off so plain HTTP still works when SSL is disabled.
-- `--path PATH`, `-d PATH` - database and config dir path
-- `--logpath LOGPATH`, `-l LOGPATH` - server log file path
-- `--weblogpath WEBLOGPATH`, `-w WEBLOGPATH` - web access log file path
-- `--rdb`, `-r` - start in read-only DB mode
-- `--httpauth`, `-a` - enable HTTP Auth on all requests
-- `--dontkill`, `-k` - don't kill server on signal
-- `--ui`, `-u` - open torrserver page in browser
-- `--torrentsdir TORRENTSDIR`, `-t TORRENTSDIR` - autoload torrents from dir
-- `--torrentaddr TORRENTADDR` - Torrent client address (format [IP]:PORT, ex. :32000, 127.0.0.1:32768 etc.)
-- `--pubipv4 PUBIPV4`, `-4 PUBIPV4` - set public IPv4 addr
-- `--pubipv6 PUBIPV6`, `-6 PUBIPV6` - set public IPv6 addr
-- `--searchwa`, `-s` - allow search without authentication
-- `--maxsize MAXSIZE`, `-m MAXSIZE` - max allowed stream size (in Bytes)
-- `--tg TGTOKEN`, `-T TGTOKEN` - [Telegram bot](server/tgbot/README.md) token
-- `--fuse FUSEPATH`, `-f FUSEPATH` - FUSE mount path
-- `--webdav` - enable WebDAV
-- `--proxyurl PROXYURL` - set proxy URL for BitTorrent traffic (HTTP, SOCKS4, SOCKS5, SOCKS5H), example: socks5h://user:password@example.com:2080
-- `--proxymode PROXYMODE` - set proxy mode: "tracker" (only HTTP trackers, default), "peers" (only peer connections), or "full" (all traffic)
-- `--help`, `-h` - display this help and exit
-- `--version` - display version and exit
-
-Example:
+Run it with the settings and torrents kept in `~/ts`:
 
 ```bash
-TorrServer-darwin-arm64 [--port PORT] [--ip IP ...] [--path PATH] [--logpath LOGPATH] [--weblogpath WEBLOGPATH] [--rdb] [--httpauth] [--dontkill] [--ui] [--torrentsdir TORRENTSDIR] [--torrentaddr TORRENTADDR] [--pubipv4 PUBIPV4] [--pubipv6 PUBIPV6] [--searchwa] [--maxsize MAXSIZE] [--tg TGTOKEN] [--fuse FUSEPATH] [--webdav] [--ssl] [--sslport PORT] [--sslcert PATH] [--sslkey PATH] [--force-https]
-```
-
-### Running in Docker & Docker Compose
-
-Run in console
-
-```bash
-docker run --rm -d --name torrserver -p 8090:8090 ghcr.io/yourok/torrserver:latest
-```
-
-For running in persistence mode, just mount volume to container by adding `-v ~/ts:/opt/ts`, where `~/ts` folder path is just example, but you could use it anyway... Result example command:
-
-```bash
-docker run --rm -d --name torrserver -v ~/ts:/opt/ts -p 8090:8090 ghcr.io/yourok/torrserver:latest
-```
-
-#### Environment Variables
-
-- `TS_HTTPAUTH` – Set to `1` to enable basic authentication. The authentication file must be placed in the `~/ts/config` directory.
-- `TS_RDB` – If set to `1`, enables the `--rdb` command-line flag.
-- `TS_DONTKILL` – If set to `1`, enables the `--dontkill` command-line flag.
-- `TS_IP` – Specifies the bind address for the web server using the `--ip` flag.
-- `TS_PORT` – Overrides the default port (e.g., to `5555`). The corresponding port mapping must also be updated from `-p 8090:8090` to `-p 5555:5555` to reflect the change.
-- `TS_CONF_PATH` – Overrides the internal configuration path for TorrServer inside the container (e.g., `/opt/tsss`).
-- `TS_TORR_DIR` – Overrides the directory used for storing torrent files (e.g., `/opt/torr_files`).
-- `TS_TORR_ADDR` – Sets the torrent client address via the `--torrentaddr` flag.
-- `TS_LOG_PATH` – Overrides the log file path (e.g., `/opt/torrserver.log`).
-- `TS_PROXYURL` – Defines a proxy URL for BitTorrent traffic. Supports HTTP, SOCKS4, SOCKS5, and SOCKS5H protocols (e.g., `socks5h://user:password@example.com:2080`).
-- `TS_PROXYMODE` – Determines the proxy usage mode. Acceptable values are:
-  - `tracker` – Proxy only HTTP trackers (default).
-  - `peers` – Proxy only peer connections.
-  - `full` – Proxy all BitTorrent traffic.
-- `TS_SEARCH_WA_ENABLE` – If set to `1`, enables the `--searchwa` flag.
-- `TS_SSL_ENABLE` – If set to `1`, enables the `--ssl` flag.
-- `TS_SSL_PORT` – If set to `1`, enables the `--sslport` flag.
-- `TS_SSL_CERT_PATH` – Specifies the path to the SSL certificate file via the `--sslcert` flag.
-- `TS_SSL_KEY_PATH` – Specifies the path to the SSL private key file via the `--sslkey` flag.
-- `TS_FORCE_HTTPS_ENABLE` – If set to `1`, enables the `--force-https` flag.
-- `TS_WEB_LOG_PATH` – Overrides the web server log path using the `--weblogpath` flag.
-- `TS_PUBLIC_IPV4_ADDR` – Sets the public IPv4 address using the `--pubipv4` flag.
-- `TS_PUBLIC_IPV6_ADDR` – Sets the public IPv6 address using the `--pubipv6` flag.
-- `TS_MAX_SIZE` – Defines the maximum allowed stream size (in bytes) via the `--maxsize` flag.
-- `TS_TELEGRAM_TOKEN` – Sets the Telegram bot token using the `--tg` flag.
-- `TS_FUSE_PATH` – Sets the FUSE mount point path using the `--fuse` flag.
-- `TS_WEBDAV_ENABLE` – If set to `1`, enables WebDAV support via the `--webdav` flag.
-
-Example with full override command (on default values):
-
-```bash
-docker run --rm -d -e TS_PORT=5665 -e TS_DONTKILL=1 -e TS_HTTPAUTH=1 -e TS_RDB=1 -e TS_CONF_PATH=/opt/ts/config -e TS_LOG_PATH=/opt/ts/log -e TS_TORR_DIR=/opt/ts/torrents -e TS_PROXYURL=socks5h://user:password@example.com:2080 -e TS_PROXYMODE=tracker --name torrserver -v ~/ts:/opt/ts -p 5665:5665 ghcr.io/yourok/torrserver:latest
+docker run -d --name torrserver --restart unless-stopped -v ~/ts:/opt/ts -p 8090:8090 torrserver
 ```
 
 #### Docker Compose
 
 ```yml
-# docker-compose.yml
-
-version: '3.3'
+# docker-compose.yml, in the repository root
 services:
-    torrserver:
-        image: ghcr.io/yourok/torrserver
-        container_name: torrserver
-        network_mode: host    # to allow DLNA feature
-        environment:
-            - TS_PORT=5665
-            - TS_DONTKILL=1
-            - TS_HTTPAUTH=0
-            - TS_CONF_PATH=/opt/ts/config
-            - TS_TORR_DIR=/opt/ts/torrents
-        volumes:
-            - './CACHE:/opt/ts/torrents'
-            - './CONFIG:/opt/ts/config'
-        ports:
-            - '5665:5665'
-        restart: unless-stopped
-        
-
+  torrserver:
+    build:
+      context: .
+      args:
+        VERSION: MatriX.300-Tommix
+    image: torrserver
+    container_name: torrserver
+    network_mode: host    # needed for DLNA
+    environment:
+      TS_PORT: "8090"
+      TS_DONTKILL: "1"
+      TS_HTTPAUTH: "0"
+    volumes:
+      - ./ts:/opt/ts
+    restart: unless-stopped
 ```
 
-### Smart TV (using Media Station X)
+#### Environment variables
 
-1. Install **Media Station X** on your Smart TV (see [platform support](https://msx.benzac.de/info/?tab=PlatformSupport))
+| Variable | Description |
+| --- | --- |
+| `TS_PORT` | Web server port, default `8090`. Change the `-p` mapping to match |
+| `TS_IP` | Web server bind address |
+| `TS_CONF_PATH` | Config directory, default `/opt/ts/config` |
+| `TS_TORR_DIR` | Directory to autoload torrents from, default `/opt/ts/torrents` |
+| `TS_LOG_PATH` | Server log file, default `/opt/ts/log` |
+| `TS_WEB_LOG_PATH` | Web access log file |
+| `TS_HTTPAUTH` | `1` enables authentication. Put `accs.db` in the config directory |
+| `TS_SEARCH_WA_ENABLE` | `1` allows search without authentication |
+| `TS_RDB` | `1` starts in read-only DB mode |
+| `TS_DONTKILL` | `1` ignores stop signals |
+| `TS_SSL_ENABLE` | `1` enables HTTPS |
+| `TS_SSL_PORT` | HTTPS port |
+| `TS_SSL_CERT_PATH`, `TS_SSL_KEY_PATH` | SSL certificate and key files |
+| `TS_FORCE_HTTPS_ENABLE` | `1` redirects HTTP to HTTPS, needs `TS_SSL_ENABLE` |
+| `TS_TORR_ADDR` | Torrent client address |
+| `TS_PUBLIC_IPV4_ADDR`, `TS_PUBLIC_IPV6_ADDR` | Public IP addresses |
+| `TS_PROXYURL`, `TS_PROXYMODE` | Proxy for BitTorrent traffic, same values as `--proxyurl` and `--proxymode` |
+| `TS_MAX_SIZE` | Max allowed stream size in bytes |
+| `TS_WEBDAV_ENABLE` | `1` enables WebDAV |
 
-2. Open it and go to: **Settings -> Start Parameter -> Setup**
+### Smart TV (Media Station X)
 
-3. Enter current ip and port of the TorrServe(r), e.g. `127.0.0.1:8090`
+1. Install **Media Station X** on the TV (see [platform support](https://msx.benzac.de/info/?tab=PlatformSupport)).
+2. Open **Settings → Start Parameter → Setup**.
+3. Enter the IP address and port of the server, for example `192.168.1.10:8090`.
+
+## Server arguments
+
+| Argument | Description |
+| --- | --- |
+| `--port`, `-p` | Web server port, default `8090` |
+| `--ip`, `-i` | Web server bind address, can be repeated. Binds to all interfaces by default |
+| `--ssl` | Enable HTTPS |
+| `--sslport` | HTTPS port. Default is the saved one, or `8091` |
+| `--sslcert`, `--sslkey` | SSL certificate and key files. Default is the saved ones, or a generated self-signed certificate |
+| `--force-https` | Answer HTTP requests only with a redirect (307) to HTTPS. Needs `--ssl` |
+| `--path`, `-d` | Database and config directory |
+| `--logpath`, `-l` | Server log file |
+| `--weblogpath`, `-w` | Web access log file |
+| `--rdb`, `-r` | Start in read-only DB mode |
+| `--httpauth`, `-a` | Require authentication on all requests |
+| `--searchwa`, `-s` | Allow search without authentication |
+| `--dontkill`, `-k` | Don't stop the server on a signal |
+| `--ui`, `-u` | Open the web interface in a browser |
+| `--torrentsdir`, `-t` | Autoload torrents from a directory |
+| `--torrentaddr` | Torrent client address as `[IP]:PORT`, for example `:32000` |
+| `--pubipv4`, `-4` | Public IPv4 address |
+| `--pubipv6`, `-6` | Public IPv6 address |
+| `--maxsize`, `-m` | Max allowed stream size in bytes |
+| `--tgtoken`, `-T` | [Telegram bot](server/tgbot/README.md) token |
+| `--fusepath`, `-f` | FUSE mount path |
+| `--webdav` | Enable WebDAV |
+| `--proxyurl` | Proxy for BitTorrent traffic (`http`, `socks4`, `socks5`, `socks5h`), for example `socks5h://user:password@example.com:2080` |
+| `--proxymode` | `tracker` (HTTP trackers only, default), `peers` (peer connections only) or `full` (all traffic) |
+| `--help`, `-h` | Show help and exit |
+| `--version` | Show version and exit |
+
+Example:
+
+```bash
+./TorrServer --port 8090 --path /opt/torrserver --logpath /opt/torrserver/server.log --httpauth
+```
 
 ## Development
 
-### Go server
-
-To run the Go server locally, just run
+### Run locally
 
 ```bash
 cd server
 go run ./cmd
 ```
 
-### Web development
-
-To run the web server locally, just run
+The web interface can be run separately with **yarn**, see [web/README.md](web/README.md):
 
 ```bash
-yarn start
+cd web
+yarn
+NODE_OPTIONS=--openssl-legacy-provider yarn start
 ```
 
-More info at <https://github.com/YouROK/TorrServer/tree/master/web#readme>
+### Rebuild the web interface
 
-### Build
+After changing files in `web/`, rebuild the interface and include it in the server. Run this in the repository root:
 
-#### Server
+```bash
+NODE_OPTIONS=--openssl-legacy-provider go run gen_web.go --clean
+```
 
-- Install [Golang](https://golang.org/doc/install) 1.26.10+
-- Go to the TorrServer source directory
-- Run build script under linux or macOS `build-all.sh`
+### Build for other platforms
 
-#### Web
+Set `GOOS` and `GOARCH` for the target. 32-bit Linux and Android builds (`arm`, `386`) also need the overlay from [`gen_go_overlay.go`](gen_go_overlay.go).
 
-- Install **npm** and **yarn**
-- Go to the web directory
-- Run `NODE_OPTIONS=--openssl-legacy-provider yarn build`
+**Linux ARMv7**, from the repository root:
 
-#### Android
+```bash
+OVERLAY="$(go run gen_go_overlay.go)"
+cd server
+CGO_ENABLED=0 GOOS=linux GOARCH=arm GOARM=7 go build -overlay="$OVERLAY" -tags=nosqlite -trimpath -ldflags="-s -w -checklinkname=0" -o ../dist/TorrServer-linux-arm7 ./cmd
+```
 
-To build an Android server you will need the Android Toolchain.
+**Android ARMv7**, with the Android NDK on Linux:
 
-#### Swagger
+```bash
+OVERLAY="$(go run gen_go_overlay.go)"
+NDK_TOOLCHAIN="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64"
+cd server
+CC="$NDK_TOOLCHAIN/bin/armv7a-linux-androideabi21-clang" CGO_ENABLED=1 GOOS=android GOARCH=arm GOARM=7 go build -overlay="$OVERLAY" -tags=nosqlite -trimpath -ldflags="-s -w -checklinkname=0" -o ../dist/TorrServer-android-arm7 ./cmd
+```
 
-`swag` must be installed on the system to [re]build Swagger documentation.
+[`build-all.sh`](build-all.sh) builds every platform on Linux or macOS. Set `NDK_TOOLCHAIN` in it to your own NDK path first. Pushing a tag to GitHub runs the [release workflow](.github/workflows/ts_release.yml), which builds the same set and creates a release.
+
+### Swagger
 
 ```bash
 go install github.com/swaggo/swag/cmd/swag@latest
 cd server
 swag init -g web/server.go --parseDependency --parseInternal --parseDepth 5
 
-# Documentation can be linted using
+# Format the annotations
 swag fmt
 ```
 
-Standard binaries serve a filtered Swagger spec at runtime (only `/gst/settings`); `-gst` builds include all `/gst/*` endpoints.
+Standard builds show only `/gst/settings` from the GStreamer API, `gst` builds show all `/gst/*` endpoints.
 
 ## API
 
-### API Docs
-
-API documentation is hosted as Swagger format available at path `/swagger/index.html`.
+The server has its own Swagger documentation at `/swagger/index.html`, for example <http://127.0.0.1:8090/swagger/index.html>.
 
 ## Authentication
 
-The users data file should be located near to the settings. Basic auth, read more in wiki <https://en.wikipedia.org/wiki/Basic_access_authentication>.
-
-`accs.db` in JSON format:
+Start the server with `--httpauth` (`-a`) and put a file named `accs.db` in the config directory (`--path`), next to `config.db`. It lists users and passwords in JSON:
 
 ```json
 {
@@ -394,43 +318,41 @@ The users data file should be located near to the settings. Basic auth, read mor
 }
 ```
 
-Note: You should enable authentication with -a (--httpauth) TorrServer startup option.
+The server uses [HTTP Basic authentication](https://en.wikipedia.org/wiki/Basic_access_authentication), so use HTTPS when it is reachable from outside your network.
 
 ## Retrackers
 
-When adding a torrent, TorrServer can modify announce trackers according to **Settings → Additional → Retrackers**:
+When adding a torrent, TorrServer can change its trackers according to **Settings → Additional → Retrackers Mode**:
 
 | Mode | Behavior |
-|------|----------|
-| Don't add | Leave magnet/file trackers unchanged |
-| Add (default) | Append the configured default/remote list |
-| Remove | Clear trackers from the torrent |
-| Replace | Replace with the configured default/remote list |
+| --- | --- |
+| Don't add | Keep the torrent's own trackers |
+| Add (default) | Add the configured list |
+| Remove | Remove all trackers |
+| Replace | Replace them with the configured list |
 
-Related settings (same Web UI section, also via `POST /settings`):
+Related settings, in the same section or through `POST /settings`:
 
-- **`TrackersListURL`** — remote list URL (default: ngosang `trackers_best_ip.txt` on GitHub). Leave **empty** to skip the remote fetch (useful if GitHub is blocked). Failed/timed-out fetches fall back to `DefaultTrackers` (5s timeout, one attempt per process until settings are saved again).
-- **`DefaultTrackers`** — local announce URLs, one per line (`udp`/`http`/`https`/`wss`; `#` comments allowed). Used alone when the URL is empty, or merged after a successful remote fetch.
+- **`TrackersListURL`**: address of a remote list, by default `trackers_best_ip.txt` from [ngosang/trackerslist](https://github.com/ngosang/trackerslist). Leave it empty to skip the download. If the download fails, `DefaultTrackers` is used.
+- **`DefaultTrackers`**: your own trackers, one per line (`udp`, `http`, `https` or `wss`, `#` starts a comment). Used alone when the URL is empty, otherwise merged with the remote list.
 
-Optional file overlay (always appended when present): put `trackers.txt` in the config directory (`--path` / `-d`), next to `config.db`. Only lines starting with `udp` or `http` are read from that file.
+Trackers from a file named `trackers.txt` in the config directory are always added. Only lines starting with `udp` or `http` are read from it.
 
-## Whitelist/Blacklist IP
+## IP whitelist and blacklist
 
-The lists file should be located in the same directory with config.db.
+Put the lists in the config directory, next to `config.db`:
 
-- Whitelist file name: `wip.txt`
-- Blacklist file name: `bip.txt`
-
-Whitelist has priority over everything else.
+- `wip.txt`: whitelist. When it has entries, only these addresses can connect.
+- `bip.txt`: blacklist. These addresses are blocked, also when they are in the whitelist.
 
 Example:
 
 ```text
+# a line starting with # is a comment
 local:127.0.0.0-127.0.0.255
 127.0.0.0-127.0.0.255
 local:127.0.0.1
 127.0.0.1
-# at the beginning of the line, comment
 ```
 
 ## Torznab
@@ -446,20 +368,20 @@ Each Torznab indexer needs:
 - **Host URL**: full URL to the Torznab API endpoint.
   - Jackett example:
 
-  ```shell
+  ```text
   http://192.168.1.10:9117/api/v2.0/indexers/all/results/torznab/
   ```
 
   - Prowlarr example:
-  
-  ```shell
+
+  ```text
   http://localhost:9696/1
   ```
-  
+
   - Make sure to include the correct trailing slash (`/`) in your indexer's URL,
   as required by your Torznab provider. TorrServer will try to properly format the path,
   but matching your indexer's expected format is best to avoid connection issues.
-  
+
 - **API Key**: the key from your Torznab indexer manager.
 
 ### Enabling Torznab search
@@ -483,14 +405,14 @@ GStreamer support is available only in a binary compiled with the `gst` build ta
 | `TorrServer-gst-<os>-<arch>` | Yes - `/gst/*` routes, remuxing, and transcoding |
 | `TorrServer-<os>-<arch>` | No - `GET /gst/settings` reports `built_in: false` |
 
-Use the `--gst` option with the Linux/macOS install scripts, download a matching asset from [releases](https://github.com/YouROK/TorrServer/releases), or build from the repository root:
+Build it from the repository root:
 
 ```bash
 cd server
-CGO_ENABLED=0 go build -tags="nosqlite gst" -trimpath -o TorrServer-gst ./cmd
+CGO_ENABLED=0 go build -tags="nosqlite gst" -trimpath -ldflags="-s -w -checklinkname=0" -o ../dist/TorrServer-gst ./cmd
 ```
 
-Supported gst targets are Windows amd64, Linux amd64/arm64, and macOS amd64/arm64. A Windows single-file build with an embedded runtime additionally uses the `embed_gstlib` tag and `server/gstreamer/gst-libs/win-x86_64`; see [BUILD_WINDOWS_GSTREAMER.md](BUILD_WINDOWS_GSTREAMER.md).
+Supported gst targets are Windows amd64, Linux amd64/arm64, and macOS amd64/arm64. A Windows single-file build with an embedded runtime additionally uses the `embed_gstlib` tag and `server/gstreamer/gst-libs/win-x86_64`. [`build-gst-windows.ps1`](.github/scripts/build-gst-windows.ps1) builds it as `dist/TorrServer-gst-windows-amd64.exe`.
 
 ### Runtime loading
 
@@ -736,13 +658,15 @@ With all `Transcode*` options disabled, H.264, H.265/HEVC, AV1, and VP9 video is
 | `GET /gst/:hash/heartbeat` | Keep the task and its torrent active; returns torrent state details |
 | `GET /gst/remove` | Dispose the task and drop the torrent cache (`hash` or `id` query) |
 
-## Donate
+## License
 
-- [YooMoney](https://yoomoney.ru/to/410013733697114/200)
-- [Boosty](https://boosty.to/yourok)
-- [TBank](https://www.tbank.ru/cf/742qEMhKhKn)
+[GPL-3.0](LICENSE). The torrent library in `server/third_party/torrent` is under [MPL-2.0](server/third_party/torrent/LICENSE).
 
-## Thanks to everyone who tested and helped
+## Credits
+
+This fork is built on [TorrServer](https://github.com/YouROK/TorrServer) by [YouROK](https://github.com/YouROK). To support the original author, use [YooMoney](https://yoomoney.ru/to/410013733697114/200), [Boosty](https://boosty.to/yourok) or [TBank](https://www.tbank.ru/cf/742qEMhKhKn).
+
+Thanks to everyone who tested and helped with the original project:
 
 - [anacrolix](https://github.com/anacrolix) Matt Joiner
 - [tsynik](https://github.com/tsynik) Nikk Gitanes
