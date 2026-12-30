@@ -71,8 +71,13 @@ Get the file for your device from the [latest release](https://github.com/Tommix
 | Linux ARM 64-bit | `TorrServer-linux-arm64` |
 | Linux ARMv7 | `TorrServer-linux-arm7` |
 | Older Linux ARM (v5, v6) | `TorrServer-linux-arm5` |
+| macOS, Apple silicon | `TorrServer-darwin-arm64` |
+| macOS, Intel | `TorrServer-darwin-amd64` |
+| Android | `TorrServer-android-arm7`, `-arm64`, `-386` or `-amd64` |
 
-On Windows, run the file. On Linux, make it executable first:
+The release also has AppImages for Linux, `TorrServer-gst-*` files with [GStreamer](#gstreamer), and builds for FreeBSD, MIPS and RISC-V. The Android files are server programs for client apps to use, not apps you can install.
+
+On Windows, run the file. On Linux and macOS, make it executable first:
 
 ```bash
 curl -fLO https://github.com/Tommixoft/TorrServer/releases/latest/download/TorrServer-linux-amd64
@@ -135,35 +140,21 @@ To write the service yourself, start from [`torrserver.service`](torrserver.serv
 
 ### Docker
 
-There is no published image yet, so build it from this repository:
+The image is published for amd64, arm64 and ARMv7. Run it with the settings and torrents kept in `~/ts`:
 
 ```bash
-git clone https://github.com/Tommixoft/TorrServer.git
-cd TorrServer
-docker build --build-arg VERSION=MatriX.300-Tommix -t torrserver .
+docker run -d --name torrserver --restart unless-stopped -v ~/ts:/opt/ts -p 8090:8090 ghcr.io/tommixoft/torrserver:latest
 ```
 
-On Windows, clone with `git clone -c core.autocrlf=false https://github.com/Tommixoft/TorrServer.git`. Otherwise Git can change the line endings of the start script, and the container stops with `/docker-entrypoint.sh: not found`.
-
-Keep the `MatriX.<number>` form in `VERSION`, client apps read it to detect what the server supports.
-
-Run it with the settings and torrents kept in `~/ts`:
-
-```bash
-docker run -d --name torrserver --restart unless-stopped -v ~/ts:/opt/ts -p 8090:8090 torrserver
-```
+`latest` is the latest release, and each release also has its own tag, such as `MatriX.300-Tommix`.
 
 #### Docker Compose
 
 ```yml
-# docker-compose.yml, in the repository root
+# docker-compose.yml
 services:
   torrserver:
-    build:
-      context: .
-      args:
-        VERSION: MatriX.300-Tommix
-    image: torrserver
+    image: ghcr.io/tommixoft/torrserver:latest
     container_name: torrserver
     network_mode: host    # needed for DLNA
     environment:
@@ -198,6 +189,18 @@ services:
 | `TS_PROXYURL`, `TS_PROXYMODE` | Proxy for BitTorrent traffic, same values as `--proxyurl` and `--proxymode` |
 | `TS_MAX_SIZE` | Max allowed stream size in bytes |
 | `TS_WEBDAV_ENABLE` | `1` enables WebDAV |
+
+#### Build the image yourself
+
+```bash
+git clone https://github.com/Tommixoft/TorrServer.git
+cd TorrServer
+docker build --build-arg VERSION=MatriX.300-Tommix -t torrserver .
+```
+
+On Windows, clone with `git clone -c core.autocrlf=false https://github.com/Tommixoft/TorrServer.git`. Otherwise Git can change the line endings of the start script, and the container stops with `/docker-entrypoint.sh: not found`.
+
+Keep the `MatriX.<number>` form in `VERSION`, client apps read it to detect what the server supports.
 
 ### Smart TV (Media Station X)
 
@@ -405,7 +408,7 @@ GStreamer support is available only in a binary compiled with the `gst` build ta
 | `TorrServer-gst-<os>-<arch>` | Yes - `/gst/*` routes, remuxing, and transcoding |
 | `TorrServer-<os>-<arch>` | No - `GET /gst/settings` reports `built_in: false` |
 
-Build it from the repository root:
+Download a `TorrServer-gst-*` file from the [latest release](https://github.com/Tommixoft/TorrServer/releases/latest), or build it from the repository root:
 
 ```bash
 cd server
