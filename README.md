@@ -63,7 +63,7 @@ Get the file for your device from the [latest release](https://github.com/Tommix
 | macOS, Intel | `TorrServer-darwin-amd64` |
 | Android | `TorrServer-android-arm7`, `-arm64`, `-386` or `-amd64` |
 
-The release also has AppImages for Linux, `TorrServer-gst-*` files with [GStreamer](#gstreamer), and builds for FreeBSD, MIPS and RISC-V. The Android files are server programs for client apps to use, not apps you can install.
+The release also has AppImages for Linux, `TorrServer-gst-*` files with [GStreamer](#gstreamer), and builds for FreeBSD, MIPS and RISC-V. The Android files are server programs for the [TorrServe app](#android-and-android-tv) to use, not apps you can install.
 
 On Windows, run the file. On Linux and macOS, make it executable first:
 
@@ -74,6 +74,10 @@ chmod +x TorrServer-linux-amd64
 ```
 
 Then open <http://127.0.0.1:8090> in a browser. The database and settings are kept in the folder the server is started from, unless `--path` is set.
+
+### Android and Android TV
+
+Download the TorrServe app from its [releases page](https://github.com/Tommixoft/TorrServe/releases) and install it. The app downloads this server, runs it on the device and offers updates for it. It can also use a server on another device in your network.
 
 ### Build from source
 
