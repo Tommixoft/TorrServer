@@ -1664,7 +1664,7 @@ const docTemplate = `{
                     "type": "boolean"
                 },
                 "trackersListURL": {
-                    "description": "remote trackers list URL; empty = skip remote fetch",
+                    "description": "remote trackers list URL; empty = DefaultTrackersListURL",
                     "type": "string"
                 },
                 "uploadRateLimit": {

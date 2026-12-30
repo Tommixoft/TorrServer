@@ -37,7 +37,7 @@ type BTSets struct {
 	// Torrent
 	ForceEncrypt             bool
 	RetrackersMode           int    // 0 - don`t add, 1 - add retrackers (def), 2 - remove retrackers 3 - replace retrackers
-	TrackersListURL          string // remote trackers list URL; empty = skip remote fetch
+	TrackersListURL          string // remote trackers list URL; empty = DefaultTrackersListURL
 	DefaultTrackers          string // newline-separated announce URLs used as local/fallback list
 	TorrentDisconnectTimeout int    // in seconds
 	EnableDebug              bool   // debug logs

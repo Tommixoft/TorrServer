@@ -82,9 +82,9 @@ func GetDefTrackers() []string {
 	return configuredDefaultTrackers()
 }
 
-// PrefetchTrackers loads the remote trackers list in the background when
-// configured. Safe to call multiple times; duplicate fetches for the same
-// generation are deduplicated. Also starts the periodic refresh loop once.
+// PrefetchTrackers loads the remote trackers list in the background. Safe to
+// call multiple times; duplicate fetches for the same generation are
+// deduplicated. Also starts the periodic refresh loop once.
 func PrefetchTrackers() {
 	startPrefetch()
 	refreshLoopOnce.Do(func() {
@@ -130,9 +130,14 @@ func configuredDefaultTrackers() []string {
 	return out
 }
 
+// configuredTrackersListURL treats an empty URL as the default list, because
+// upstream servers since MatriX.145 store it empty by default. Their settings
+// stay in place when a device switches to this server.
 func configuredTrackersListURL() string {
 	if settings.BTsets != nil {
-		return strings.TrimSpace(settings.BTsets.TrackersListURL)
+		if url := strings.TrimSpace(settings.BTsets.TrackersListURL); url != "" {
+			return url
+		}
 	}
 	return settings.DefaultTrackersListURL
 }
@@ -148,14 +153,7 @@ func startPrefetch() {
 	prefetchStartedGen = gen
 	prefetchMu.Unlock()
 
-	local := configuredDefaultTrackers()
-	url := configuredTrackersListURL()
-	if url == "" {
-		setLoadedTrackers(gen, local, "")
-		return
-	}
-
-	go fetchTrackersAsync(gen, url, local)
+	go fetchTrackersAsync(gen, configuredTrackersListURL(), configuredDefaultTrackers())
 }
 
 func setLoadedTrackers(gen uint64, trackers []string, logMsg string) {
@@ -169,9 +167,7 @@ func setLoadedTrackers(gen uint64, trackers []string, logMsg string) {
 	}
 	loadedTrackers = append([]string(nil), trackers...)
 	trackersMu.Unlock()
-	if logMsg != "" {
-		log.TLogln(logMsg)
-	}
+	log.TLogln(logMsg)
 }
 
 func fetchTrackersAsync(gen uint64, url string, local []string) {
@@ -215,13 +211,9 @@ func fetchTrackersFromURL(url string, local []string) ([]string, error) {
 func trackersRefreshLoop() {
 	for {
 		time.Sleep(trackersRefreshInterval)
-		url := configuredTrackersListURL()
-		if url == "" {
-			continue
-		}
 		gen := trackersFetchGen.Load()
 		local := configuredDefaultTrackers()
-		merged, err := fetchTrackersFromURL(url, local)
+		merged, err := fetchTrackersFromURL(configuredTrackersListURL(), local)
 		if err != nil {
 			log.TLogln("trackerslist refresh failed:", err.Error())
 			continue

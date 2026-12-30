@@ -74,26 +74,21 @@ func TestGetDefTrackersSuccess(t *testing.T) {
 	}
 }
 
-func TestGetDefTrackersEmptyURLSkipsFetch(t *testing.T) {
-	var hits atomic.Int32
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		hits.Add(1)
-		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write([]byte("udp://should-not-appear:1/announce\n"))
-	}))
-	defer srv.Close()
+func TestEmptyTrackersListURLUsesDefaultList(t *testing.T) {
+	t.Cleanup(resetTrackersTestState)
 
-	local := "udp://only-local:1337/announce"
-	setupTrackersTest(t, "", local)
-	_ = srv
-
-	got := GetDefTrackers()
-	want := []string{"udp://only-local:1337/announce"}
-	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("got %#v, want %#v", got, want)
+	tests := map[string]struct{ configured, want string }{
+		"empty":      {"", settings.DefaultTrackersListURL},
+		"whitespace": {" \n", settings.DefaultTrackersListURL},
+		"custom":     {" https://lists.example/trackers.txt ", "https://lists.example/trackers.txt"},
 	}
-	if hits.Load() != 0 {
-		t.Fatalf("remote hits = %d, want 0 when URL is empty", hits.Load())
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			settings.BTsets = &settings.BTSets{TrackersListURL: tt.configured}
+			if got := configuredTrackersListURL(); got != tt.want {
+				t.Fatalf("got %q, want %q", got, tt.want)
+			}
+		})
 	}
 }
 

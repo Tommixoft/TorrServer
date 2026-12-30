@@ -350,8 +350,8 @@ When adding a torrent, TorrServer can change its trackers according to **Setting
 
 Related settings, in the same section or through `POST /settings`:
 
-- **`TrackersListURL`**: address of a remote list, by default `trackers_best_ip.txt` from [ngosang/trackerslist](https://github.com/ngosang/trackerslist). Leave it empty to skip the download. If the download fails, `DefaultTrackers` is used.
-- **`DefaultTrackers`**: your own trackers, one per line (`udp`, `http`, `https` or `wss`, `#` starts a comment). Used alone when the URL is empty, otherwise merged with the remote list.
+- **`TrackersListURL`**: address of a remote list, by default `trackers_best_ip.txt` from [ngosang/trackerslist](https://github.com/ngosang/trackerslist). Leave it empty to use this default list. If the download fails, `DefaultTrackers` is used.
+- **`DefaultTrackers`**: your own trackers, one per line (`udp`, `http`, `https` or `wss`, `#` starts a comment). Used alone when the download fails, otherwise merged with the remote list.
 
 Trackers from a file named `trackers.txt` in the config directory are always added. Only lines starting with `udp` or `http` are read from it.
 
