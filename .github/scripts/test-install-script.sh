@@ -13,8 +13,6 @@ readonly NC='\033[0m' # No Color
 # Test configuration
 readonly SCRIPT_NAME="installTorrServerLinux.sh"
 readonly INSTALL_DIR="/opt/torrserver"
-readonly GLIBC_LIMITED_VERSION="135"
-readonly MIN_GLIBC_VERSION="2.32"
 readonly MAX_RETRIES="${MAX_RETRIES:-3}"
 readonly RETRY_DELAY="${RETRY_DELAY:-2}"
 
@@ -33,32 +31,6 @@ log_warning() {
 
 log_test() {
   echo "Test $1: $2"
-}
-
-# Check if OS requires glibc-limited version
-is_glibc_limited_os() {
-  local os="$1"
-  local glibc_limited_oses="$2"
-  echo "$glibc_limited_oses" | grep -qE "(^|\|)$os(\||$)"
-}
-
-# Get glibc version message for OS
-get_glibc_message() {
-  local os="$1"
-  case "$os" in
-    debian-11)
-      echo "Note: Debian 11 has glibc 2.31, installing version $GLIBC_LIMITED_VERSION (version 136+ requires glibc >= $MIN_GLIBC_VERSION)"
-      ;;
-    almalinux-8)
-      echo "Note: AlmaLinux 8 has glibc 2.28, installing version $GLIBC_LIMITED_VERSION (version 136+ requires glibc >= $MIN_GLIBC_VERSION)"
-      ;;
-    rocky-8)
-      echo "Note: Rocky 8 has glibc 2.28, installing version $GLIBC_LIMITED_VERSION (version 136+ requires glibc >= $MIN_GLIBC_VERSION)"
-      ;;
-    amazonlinux-2)
-      echo "Note: Amazon Linux 2 has glibc 2.26, installing version $GLIBC_LIMITED_VERSION (version 136+ requires glibc >= $MIN_GLIBC_VERSION)"
-      ;;
-  esac
 }
 
 # Install RPM packages (dnf/yum)
@@ -191,18 +163,11 @@ run_test() {
 main() {
   local matrix_os="${MATRIX_OS:-}"
   local test_user="${TEST_USER:-default}"
-  local glibc_limited_oses="${GLIBC_LIMITED_OSES:-}"
 
   # Determine root flag
   local root_flag=''
   if [[ "$test_user" == 'root' ]]; then
     root_flag='--root'
-  fi
-
-  # Check if OS requires glibc-limited version
-  local is_glibc_limited=false
-  if is_glibc_limited_os "$matrix_os" "$glibc_limited_oses"; then
-    is_glibc_limited=true
   fi
 
   echo "========================================"
@@ -244,27 +209,12 @@ main() {
   # Test 3: Install in silent mode
   echo "::group::Test 3: Install TorrServer"
   log_test "3" "Installing TorrServer (silent mode)..."
-  if [[ "$is_glibc_limited" == "true" ]]; then
-    local glibc_msg
-    glibc_msg=$(get_glibc_message "$matrix_os")
-    if [[ -n "$glibc_msg" ]]; then
-      echo "$glibc_msg"
-    fi
-    if retry_command "Installation" "./$SCRIPT_NAME --install $GLIBC_LIMITED_VERSION --silent $root_flag"; then
-      log_info "Installation completed"
-    else
-      log_error "Installation failed after retries"
-      echo "::endgroup::"
-      exit 1
-    fi
+  if retry_command "Installation" "./$SCRIPT_NAME --install --silent $root_flag"; then
+    log_info "Installation completed"
   else
-    if retry_command "Installation" "./$SCRIPT_NAME --install --silent $root_flag"; then
-      log_info "Installation completed"
-    else
-      log_error "Installation failed after retries"
-      echo "::endgroup::"
-      exit 1
-    fi
+    log_error "Installation failed after retries"
+    echo "::endgroup::"
+    exit 1
   fi
   echo "::endgroup::"
   echo ""
@@ -286,17 +236,12 @@ main() {
   # Test 5: Check version
   echo "::group::Test 5: Check version"
   log_test "5" "Checking for updates..."
-  if [[ "$is_glibc_limited" == "true" ]]; then
-    echo "Note: Skipping version check (latest version requires glibc >= $MIN_GLIBC_VERSION)"
-    log_info "Version check skipped (expected)"
+  if retry_command "Version check" "./$SCRIPT_NAME --check --silent $root_flag"; then
+    log_info "Version check completed"
   else
-    if retry_command "Version check" "./$SCRIPT_NAME --check --silent $root_flag"; then
-      log_info "Version check completed"
-    else
-      log_error "Version check failed after retries"
-      echo "::endgroup::"
-      exit 1
-    fi
+    log_error "Version check failed after retries"
+    echo "::endgroup::"
+    exit 1
   fi
   echo "::endgroup::"
   echo ""
@@ -304,18 +249,54 @@ main() {
   # Test 6: Update (if available)
   echo "::group::Test 6: Test update command"
   log_test "6" "Testing update command..."
-  if [[ "$is_glibc_limited" == "true" ]]; then
-    echo "Note: Skipping update test (latest version requires glibc >= $MIN_GLIBC_VERSION)"
-    log_info "Update check skipped (expected)"
+  if retry_command "Update check" "./$SCRIPT_NAME --update --silent $root_flag"; then
+    log_info "Update check completed"
   else
-    if retry_command "Update check" "./$SCRIPT_NAME --update --silent $root_flag"; then
-      log_info "Update check completed"
-    else
-      log_error "Update check failed after retries"
-      echo "::endgroup::"
-      exit 1
-    fi
+    log_error "Update check failed after retries"
+    echo "::endgroup::"
+    exit 1
   fi
+  echo "::endgroup::"
+  echo ""
+
+  # Test 6b: A version without a release must leave the installed binary alone
+  echo "::group::Test 6b: Downgrade to a missing version"
+  log_test "6b" "Downgrading to a version without a release..."
+  local checksum_before checksum_after
+  checksum_before=$(cat "$INSTALL_DIR"/TorrServer-linux-* | sha256sum)
+  if ./"$SCRIPT_NAME" --down 1 --silent $root_flag; then
+    log_error "Downgrade to a missing version did not fail"
+    echo "::endgroup::"
+    exit 1
+  fi
+  checksum_after=$(cat "$INSTALL_DIR"/TorrServer-linux-* | sha256sum)
+  if [[ "$checksum_before" != "$checksum_after" ]]; then
+    log_error "Installed binary changed"
+    echo "::endgroup::"
+    exit 1
+  fi
+  log_info "Missing version rejected, installed binary unchanged"
+  echo "::endgroup::"
+  echo ""
+
+  # Test 6c: Download and replace the installed binary
+  echo "::group::Test 6c: Replace the installed binary"
+  log_test "6c" "Installing the current version again..."
+  local binary version_before
+  binary=$(ls "$INSTALL_DIR"/TorrServer-linux-*)
+  version_before=$("$binary" --version 2>/dev/null | awk '{print $2}')
+  local version_number="${version_before#MatriX.}"
+  version_number="${version_number%%-*}"
+  if ! retry_command "Replace binary" "./$SCRIPT_NAME --down $version_number --silent $root_flag"; then
+    echo "::endgroup::"
+    exit 1
+  fi
+  if [[ "$("$binary" --version 2>/dev/null | awk '{print $2}')" != "$version_before" ]] || [[ -e "$binary.download" ]]; then
+    log_error "Binary was not replaced correctly"
+    echo "::endgroup::"
+    exit 1
+  fi
+  log_info "Binary replaced, version $version_before"
   echo "::endgroup::"
   echo ""
 
@@ -340,6 +321,14 @@ main() {
       log_info "User change to root completed"
     else
       log_error "User change to root failed after retries"
+      echo "::endgroup::"
+      exit 1
+    fi
+    if retry_command "Replace binary as root service" "./$SCRIPT_NAME --down $version_number --silent" &&
+      grep -qx "User=root" "$INSTALL_DIR/torrserver.service"; then
+      log_info "Service user is still root after replacing the binary"
+    else
+      log_error "Replacing the binary changed the service user"
       echo "::endgroup::"
       exit 1
     fi

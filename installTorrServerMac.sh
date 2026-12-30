@@ -40,9 +40,10 @@ isAuthPass=""
 sysPath=""
 
 # Constants
-readonly REPO_URL="https://github.com/YouROK/TorrServer"
-readonly REPO_API_URL="https://api.github.com/repos/YouROK/TorrServer"
+readonly REPO_URL="https://github.com/Tommixoft/TorrServer"
+readonly REPO_API_URL="https://api.github.com/repos/Tommixoft/TorrServer"
 readonly VERSION_PREFIX="MatriX"
+readonly VERSION_SUFFIX="-Tommix"
 readonly BINARY_NAME_PREFIX="TorrServer-darwin"
 readonly BINARY_PLATFORM="darwin"
 readonly MIN_VERSION_WITH_GST="141.10"
@@ -88,6 +89,7 @@ MSG_EN_script_title="TorrServer install and configuration script for macOS"
 MSG_EN_unsupported_arch="Unsupported Arch. Can't continue."
 MSG_EN_unsupported_os="It looks like you are running this installer on a system other than macOS."
 MSG_EN_downloading="Downloading TorrServer"
+MSG_EN_download_failed="ERROR: Failed to download %s"
 MSG_EN_target_version="Target version:"
 MSG_EN_installed_version="installed:"
 MSG_EN_target_label="target:"
@@ -134,7 +136,7 @@ MSG_EN_launchctl_missing="launchctl is not available. Skipping service managemen
 MSG_EN_launchctl_failed="Warning: launchctl %s failed"
 MSG_EN_service_start_failed="Warning: TorrServer service failed to start. Check launchctl list for details."
 MSG_EN_error_version_required="Error: Version number required for downgrade"
-MSG_EN_error_version_example="Example: %s -d 101"
+MSG_EN_error_version_example="Example: %s -d 300"
 MSG_EN_error_unknown_option="Unknown option: %s"
 MSG_EN_installing_specific_version="Installing specific version: %s"
 MSG_EN_install_first_required="Please install TorrServer first using: %s --install"
@@ -155,6 +157,7 @@ MSG_RU_script_title="Скрипт установки, удаления и нас
 MSG_RU_unsupported_arch="Не поддерживаемая архитектура. Продолжение невозможно."
 MSG_RU_unsupported_os="Похоже, что вы запускаете этот установщик в системе отличной от macOS."
 MSG_RU_downloading="Загружаем TorrServer"
+MSG_RU_download_failed="ОШИБКА: Не удалось загрузить %s"
 MSG_RU_target_version="Устанавливаемая версия:"
 MSG_RU_installed_version="установлен:"
 MSG_RU_target_label="устанавливаемая:"
@@ -201,7 +204,7 @@ MSG_RU_launchctl_missing="launchctl недоступен. Пропускаем �
 MSG_RU_launchctl_failed="Предупреждение: команда launchctl %s завершилась ошибкой"
 MSG_RU_service_start_failed="Предупреждение: служба TorrServer не запустилась. Проверьте launchctl list для деталей."
 MSG_RU_error_version_required="Ошибка: Требуется номер версии для понижения версии"
-MSG_RU_error_version_example="Пример: %s -d 101"
+MSG_RU_error_version_example="Пример: %s -d 300"
 MSG_RU_error_unknown_option="Неизвестная опция: %s"
 MSG_RU_installing_specific_version="Установка конкретной версии: %s"
 MSG_RU_install_first_required="Пожалуйста, сначала установите TorrServer используя: %s --install"
@@ -393,7 +396,7 @@ configureGstBinary() {
 
 getVersionTag() {
   local version="$1"
-  echo "${VERSION_PREFIX}.${version}"
+  echo "${VERSION_PREFIX}.${version}${VERSION_SUFFIX}"
 }
 
 buildDownloadUrl() {
@@ -618,7 +621,7 @@ getSpecificRelease() {
   local response
   response=$(curl -s "${REPO_API_URL}/releases/tags/$tag_name")
 
-  if echo "$response" | grep -q '"tag_name"'; then
+  if grep -q '"tag_name"' <<< "$response"; then
     echo "$tag_name"
   else
     echo ""
@@ -630,8 +633,8 @@ getTargetVersion() {
     local target_release
     target_release=$(getSpecificRelease "$specificVersion")
     if [[ -z "$target_release" ]]; then
-      echo " - $(colorize red "$(msg version_not_found "$specificVersion")")"
-      echo " - $(msg check_versions)"
+      echo " - $(colorize red "$(msg version_not_found "$specificVersion")")" >&2
+      echo " - $(msg check_versions)" >&2
       exit 1
     fi
     echo "$target_release"
@@ -645,7 +648,7 @@ downloadBinary() {
   local destination="$2"
   local version_info="$3"
 
-  local curl_args=(-L)
+  local curl_args=(-fL)
 
   if [[ $SILENT_MODE -eq 0 ]]; then
     echo " - $(msg downloading) $version_info..."
@@ -654,8 +657,15 @@ downloadBinary() {
     curl_args+=(-s -S)
   fi
 
-  curl "${curl_args[@]}" -o "$destination" "$url"
-  chmod +x "$destination"
+  # A failed download must not replace the installed binary
+  local partial="$destination.download"
+  if ! curl "${curl_args[@]}" -o "$partial" "$url"; then
+    rm -f "$partial"
+    echo " - $(colorize red "$(msg download_failed "$url")")"
+    return 1
+  fi
+  chmod 755 "$partial"
+  mv -f "$partial" "$destination"
   xattr -r -d com.apple.quarantine "$destination" 2>/dev/null || true
 }
 
@@ -838,6 +848,20 @@ readExistingConfig() {
     else
       isLog=0
     fi
+  fi
+}
+
+# Takes over the settings and the location of the installed service, so that its plist can be written again
+loadInstalledService() {
+  readExistingConfig
+  if [[ ! "$servicePort" =~ ^[0-9]+$ ]]; then
+    servicePort="$DEFAULT_PORT"
+  fi
+
+  if [[ -f "/Library/LaunchDaemons/$serviceName.plist" ]]; then
+    USE_USER_LAUNCHAGENT=0
+  else
+    USE_USER_LAUNCHAGENT=1
   fi
 }
 
@@ -1137,8 +1161,6 @@ updateTorrServerVersion() {
   local target_version="$1"
   local use_latest_url="${2:-0}"
 
-  killRunning
-
   detectInstalledBinaryVariant
   configureGstBinary "$target_version"
 
@@ -1152,10 +1174,13 @@ updateTorrServerVersion() {
   fi
 
   downloadBinary "$urlBin" "$dirInstall/$binName" "$target_version"
+
+  killRunning
   removeAlternateBinary
 
   # Update plist file
   if [[ -f "$dirInstall/$serviceName.plist" ]]; then
+    loadInstalledService
     createPlistFile
     installService
   fi
@@ -1171,7 +1196,8 @@ UpdateVersion() {
 
 DowngradeVersion() {
   local target_version
-  target_version=$(getVersionTag "$downgradeRelease")
+  specificVersion="$downgradeRelease"
+  target_version=$(getTargetVersion)
   updateTorrServerVersion "$target_version" 0
 }
 
@@ -1289,7 +1315,7 @@ Examples:
   $scriptname --install
 
   # Install specific version silently
-  $scriptname --install 135 --silent
+  $scriptname --install 300 --silent
 
   # Install GStreamer build
   $scriptname --install --gst
@@ -1421,6 +1447,7 @@ main() {
       if ! checkInstalled; then
         installTorrServer
       else
+        loadInstalledService
         createPlistFile
         installService
         if [[ $SILENT_MODE -eq 0 ]]; then

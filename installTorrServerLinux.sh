@@ -42,13 +42,12 @@ isAuthUser=""
 isAuthPass=""
 
 # Constants
-readonly REPO_URL="https://github.com/YouROK/TorrServer"
-readonly REPO_API_URL="https://api.github.com/repos/YouROK/TorrServer"
+readonly REPO_URL="https://github.com/Tommixoft/TorrServer"
+readonly REPO_API_URL="https://api.github.com/repos/Tommixoft/TorrServer"
 readonly VERSION_PREFIX="MatriX"
+readonly VERSION_SUFFIX="-Tommix"
 readonly BINARY_NAME_PREFIX="TorrServer-linux"
 readonly BINARY_PLATFORM="linux"
-readonly MIN_GLIBC_VERSION="2.32"
-readonly MIN_VERSION_REQUIRING_GLIBC=136
 readonly MIN_VERSION_WITH_GST="141.10"
 readonly SYSCTL_BBR_FILE="/etc/sysctl.d/90-torrserver.conf"
 
@@ -97,6 +96,7 @@ declare -A MSG_EN=(
 
   # Version
   [downloading]="Downloading TorrServer"
+  [download_failed]="ERROR: Failed to download %s"
   [target_version]="Target version:"
   [installed_version]="installed:"
   [target_label]="target:"
@@ -171,19 +171,6 @@ declare -A MSG_EN=(
   [user_change_missing]="TorrServer installation not found in %s. Run install first."
   [user_change_invalid]="Only %s or %s are allowed for --change-user"
 
-  # glibc
-  [glibc_error]="ERROR: TorrServer version %s requires glibc >= $MIN_GLIBC_VERSION"
-  [glibc_current]="Your system has glibc %s"
-  [glibc_upgrade]="Please install a version < $MIN_VERSION_REQUIRING_GLIBC or upgrade your system"
-  [glibc_detected]="Detected glibc version: %s"
-  [glibc_ok]="OK: glibc version meets requirements for TorrServer %s"
-  [glibc_no_requirement]="TorrServer version %s: no special glibc requirements"
-  [glibc_warning]="Warning: Could not detect glibc version"
-  [glibc_may_fail]="TorrServer version %s requires glibc >= $MIN_GLIBC_VERSION"
-  [glibc_install_may_fail]="Installation may fail if your system doesn't meet this requirement"
-  [update_cancelled]="Update cancelled due to glibc incompatibility"
-  [downgrade_cancelled]="Downgrade cancelled due to glibc incompatibility"
-
   # OS version errors
   [os_not_supported]="Your %s version is not supported."
   [os_script_supports]="Script supports only %s %s"
@@ -195,7 +182,7 @@ declare -A MSG_EN=(
   # Error messages
   [error_username_required]="Error: Username required for --change-user"
   [error_version_required]="Error: Version number required for downgrade"
-  [error_version_example]="Example: %s -d 101"
+  [error_version_example]="Example: %s -d 300"
   [error_unknown_option]="Unknown option: %s"
   [installing_specific_version]="Installing specific version: %s"
   [service_reconfigured_user]="Service reconfigured for user: %s"
@@ -235,6 +222,7 @@ declare -A MSG_RU=(
 
   # Version
   [downloading]="Загружаем TorrServer"
+  [download_failed]="ОШИБКА: Не удалось загрузить %s"
   [target_version]="Устанавливаемая версия:"
   [installed_version]="установлен:"
   [target_label]="устанавливаемая:"
@@ -309,19 +297,6 @@ declare -A MSG_RU=(
   [user_change_missing]="Установка TorrServer не найдена в %s. Сначала выполните установку."
   [user_change_invalid]="Параметр --change-user принимает только %s или %s"
 
-  # glibc
-  [glibc_error]="ОШИБКА: TorrServer версии %s требует glibc >= $MIN_GLIBC_VERSION"
-  [glibc_current]="В вашей системе установлена glibc %s"
-  [glibc_upgrade]="Пожалуйста, установите версию < $MIN_VERSION_REQUIRING_GLIBC или обновите систему"
-  [glibc_detected]="Обнаружена версия glibc: %s"
-  [glibc_ok]="OK: версия glibc соответствует требованиям для TorrServer %s"
-  [glibc_no_requirement]="TorrServer версии %s: нет особых требований к glibc"
-  [glibc_warning]="Предупреждение: Не удалось определить версию glibc"
-  [glibc_may_fail]="TorrServer версии %s требует glibc >= $MIN_GLIBC_VERSION"
-  [glibc_install_may_fail]="Установка может завершиться неудачей, если система не соответствует требованиям"
-  [update_cancelled]="Обновление отменено из-за несовместимости glibc"
-  [downgrade_cancelled]="Понижение версии отменено из-за несовместимости glibc"
-
   # OS version errors
   [os_not_supported]="Ваша версия %s не поддерживается."
   [os_script_supports]="Скрипт поддерживает только %s %s"
@@ -333,7 +308,7 @@ declare -A MSG_RU=(
   # Error messages
   [error_username_required]="Ошибка: Требуется имя пользователя для --change-user"
   [error_version_required]="Ошибка: Требуется номер версии для понижения версии"
-  [error_version_example]="Пример: %s -d 101"
+  [error_version_example]="Пример: %s -d 300"
   [error_unknown_option]="Неизвестная опция: %s"
   [installing_specific_version]="Установка конкретной версии: %s"
   [service_reconfigured_user]="Служба перенастроена для пользователя: %s"
@@ -553,7 +528,7 @@ configureGstBinary() {
 
 getVersionTag() {
   local version="$1"
-  echo "${VERSION_PREFIX}.${version}"
+  echo "${VERSION_PREFIX}.${version}${VERSION_SUFFIX}"
 }
 
 buildDownloadUrl() {
@@ -766,7 +741,7 @@ getSpecificRelease() {
   local response
   response=$(curl -s --connect-timeout 10 --max-time 30 "${REPO_API_URL}/releases/tags/$tag_name")
 
-  if echo "$response" | grep -q '"tag_name"'; then
+  if grep -q '"tag_name"' <<< "$response"; then
     echo "$tag_name"
   else
     echo ""
@@ -778,8 +753,8 @@ getTargetVersion() {
   local target_release
   target_release=$(getSpecificRelease "$specificVersion")
     if [[ -z "$target_release" ]]; then
-      echo " - $(colorize red "$(msg version_not_found "$specificVersion")")"
-      echo " - $(msg check_versions)"
+      echo " - $(colorize red "$(msg version_not_found "$specificVersion")")" >&2
+      echo " - $(msg check_versions)" >&2
       exit 1
     fi
     echo "$target_release"
@@ -793,7 +768,7 @@ downloadBinary() {
   local destination="$2"
   local version_info="$3"
 
-  local curl_args=(-L --connect-timeout 10 --max-time 600)
+  local curl_args=(-fL --connect-timeout 10 --max-time 600)
 
   if [[ $SILENT_MODE -eq 0 ]]; then
     echo " - $(msg downloading) $version_info..."
@@ -802,54 +777,15 @@ downloadBinary() {
     curl_args+=(-s -S)
   fi
 
-  curl "${curl_args[@]}" -o "$destination" "$url"
-  chmod +x "$destination"
-}
-
-#############################################
-#     GLIBC COMPATIBILITY
-#############################################
-
-getGlibcVersion() {
-  local glibc_version
-
-  # Try ldd --version (most reliable)
-  if command -v ldd >/dev/null 2>&1; then
-    glibc_version=$(ldd --version 2>/dev/null | head -n1 | grep -oE '[0-9]+\.[0-9]+' | head -n1)
-    if [[ -n "$glibc_version" ]]; then
-      echo "$glibc_version"
-      return 0
-    fi
+  # A failed download must not replace the installed binary
+  local partial="$destination.download"
+  if ! curl "${curl_args[@]}" -o "$partial" "$url"; then
+    rm -f "$partial"
+    echo " - $(colorize red "$(msg download_failed "$url")")"
+    return 1
   fi
-
-  # Try getconf GNU_LIBC_VERSION
-  if command -v getconf >/dev/null 2>&1; then
-    glibc_version=$(getconf GNU_LIBC_VERSION 2>/dev/null | grep -oE '[0-9]+\.[0-9]+')
-    if [[ -n "$glibc_version" ]]; then
-      echo "$glibc_version"
-      return 0
-    fi
-  fi
-
-  # Try rpm package manager
-  if command -v rpm >/dev/null 2>&1; then
-    glibc_version=$(rpm -q glibc 2>/dev/null | grep -oE '[0-9]+\.[0-9]+' | head -n1)
-    if [[ -n "$glibc_version" ]]; then
-      echo "$glibc_version"
-      return 0
-    fi
-  fi
-
-  # Try dpkg package manager
-  if command -v dpkg >/dev/null 2>&1; then
-    glibc_version=$(dpkg -l libc6 2>/dev/null | awk '/^ii/ {print $3}' | grep -oE '[0-9]+\.[0-9]+' | head -n1)
-    if [[ -n "$glibc_version" ]]; then
-      echo "$glibc_version"
-      return 0
-    fi
-  fi
-
-  return 1
+  chmod 755 "$partial"
+  mv -f "$partial" "$destination"
 }
 
 compareVersions() {
@@ -858,59 +794,6 @@ compareVersions() {
   local sorted_first
   sorted_first=$(printf '%s\n' "$ver1" "$ver2" | sort -V | head -n1)
   [[ "$sorted_first" == "$ver2" ]]
-}
-
-checkGlibcCompatibility() {
-  local target_version="$1"
-  local version_number
-
-  # Extract numeric version
-  if [[ "$target_version" =~ ${VERSION_PREFIX}\.([0-9]+) ]]; then
-    version_number="${BASH_REMATCH[1]}"
-  elif [[ "$target_version" =~ ^[0-9]+$ ]]; then
-    version_number="$target_version"
-  else
-    if [[ $SILENT_MODE -eq 0 ]]; then
-      echo " - $(msg glibc_warning)"
-    fi
-    return 0
-  fi
-
-  # Check if version requires glibc 2.32+
-  if [[ $version_number -ge $MIN_VERSION_REQUIRING_GLIBC ]]; then
-  local current_glibc
-  current_glibc=$(getGlibcVersion)
-
-    if [[ -z "$current_glibc" ]]; then
-      if [[ $SILENT_MODE -eq 0 ]]; then
-        echo " - $(msg glibc_warning)"
-        echo " - $(msg glibc_may_fail "$target_version")"
-        echo " - $(msg glibc_install_may_fail)"
-      fi
-      return 0
-    fi
-
-    if [[ $SILENT_MODE -eq 0 ]]; then
-      echo " - $(msg glibc_detected "$current_glibc")"
-    fi
-
-    if ! compareVersions "$current_glibc" "$MIN_GLIBC_VERSION"; then
-      echo " - $(colorize red "$(msg glibc_error "$target_version")")"
-      echo " - $(msg glibc_current "$current_glibc")"
-      echo " - $(msg glibc_upgrade)"
-      return 1
-    fi
-
-    if [[ $SILENT_MODE -eq 0 ]]; then
-      echo " - $(colorize green "$(msg glibc_ok "$target_version")")"
-    fi
-  else
-    if [[ $SILENT_MODE -eq 0 ]]; then
-      echo " - $(msg glibc_no_requirement "$target_version")"
-    fi
-  fi
-
-  return 0
 }
 
 #############################################
@@ -1329,9 +1212,19 @@ initialCheck() {
 #     INSTALLATION FUNCTIONS
 #############################################
 
+# A unit without a User line also runs as root
+serviceRunsAsRoot() {
+  local unit_file="$dirInstall/$serviceName.service"
+  local unit_user
+
+  [[ -f "$unit_file" ]] || return 1
+  unit_user=$(sed -n 's/^[[:space:]]*User[[:space:]]*=[[:space:]]*//p' "$unit_file" | tr -d '[:space:]')
+  [[ "${unit_user:-root}" == "root" ]]
+}
+
 checkInstalled() {
-  # Set username based on USE_ROOT_USER flag
-  if [[ $USE_ROOT_USER -eq 1 ]]; then
+  # An installed root service stays root: its files belong to root, so another user can't open the database
+  if [[ $USE_ROOT_USER -eq 1 ]] || serviceRunsAsRoot; then
     username="root"
   else
     username="${DEFAULT_USERNAME}"
@@ -1859,15 +1752,11 @@ installTorrServer() {
     echo " $(msg install_configure)"
   fi
 
-  # Get target version and check glibc compatibility
+  # Get target version
   local target_version
   target_version=$(getTargetVersion)
   if [[ $SILENT_MODE -eq 0 ]]; then
     echo " - $(msg target_version) $target_version"
-  fi
-
-  if ! checkGlibcCompatibility "$target_version"; then
-    exit 1
   fi
 
   detectInstalledBinaryVariant
@@ -2008,23 +1897,11 @@ installTorrServer() {
 # Common function to update/downgrade TorrServer version
 updateTorrServerVersion() {
   local target_version="$1"
-  local cancel_message="$2"
-  local use_latest_url="${3:-0}"
-
-  if ! checkGlibcCompatibility "$target_version"; then
-    if [[ $SILENT_MODE -eq 0 ]]; then
-      echo " - $(msg "$cancel_message")"
-    fi
-    return 1
-  fi
+  local use_latest_url="${2:-0}"
 
   detectInstalledBinaryVariant
   configureGstBinary "$target_version"
   installGStreamerPackages
-
-  if ! systemctlCmd stop "$serviceName.service"; then
-    :
-  fi
 
   local binName
   binName=$(getBinaryName)
@@ -2036,6 +1913,10 @@ updateTorrServerVersion() {
   fi
 
   downloadBinary "$urlBin" "$dirInstall/$binName" "$target_version"
+
+  if ! systemctlCmd stop "$serviceName.service"; then
+    :
+  fi
   removeAlternateBinary
 
   # Update service file to reflect user change
@@ -2059,13 +1940,14 @@ updateTorrServerVersion() {
 UpdateVersion() {
   local target_version
   target_version=$(getTargetVersion)
-  updateTorrServerVersion "$target_version" "update_cancelled" 1
+  updateTorrServerVersion "$target_version" 1
 }
 
 DowngradeVersion() {
   local target_version
-  target_version=$(getVersionTag "$downgradeRelease")
-  updateTorrServerVersion "$target_version" "downgrade_cancelled" 0
+  specificVersion="$downgradeRelease"
+  target_version=$(getTargetVersion)
+  updateTorrServerVersion "$target_version" 0
 }
 
 #############################################
@@ -2105,6 +1987,11 @@ cleanAll() {
 uninstall() {
   checkArch
   checkInstalled
+
+  # The torrserver user still exists when the service was switched to root later
+  if [[ $USE_ROOT_USER -ne 1 ]] && id "$DEFAULT_USERNAME" >/dev/null 2>&1; then
+    username="$DEFAULT_USERNAME"
+  fi
 
   if [[ $SILENT_MODE -eq 1 ]]; then
     cleanup
@@ -2222,7 +2109,7 @@ Examples:
   sudo $scriptname --install
 
   # Install specific version as root user silently
-  sudo $scriptname --install 135 --root --silent
+  sudo $scriptname --install 300 --root --silent
 
   # Install GStreamer build
   sudo $scriptname --install --gst
