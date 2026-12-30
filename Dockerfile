@@ -70,7 +70,7 @@ ENV GODEBUG=madvdontneed=1
 COPY --from=compressed ./torrserver /usr/bin/torrserver
 COPY ./docker-entrypoint.sh /docker-entrypoint.sh
 
-RUN apk add --no-cache --update ffmpeg
+RUN apk add --no-cache --update ffmpeg fuse3
 
 CMD /docker-entrypoint.sh
 ### BUILD MAIN IMAGE end ###
