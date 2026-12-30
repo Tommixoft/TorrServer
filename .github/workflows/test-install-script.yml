@@ -50,7 +50,6 @@ jobs:
         os:
           - ubuntu-22.04
           - ubuntu-24.04
-          - debian-11
           - debian-12
           - debian-13
           - fedora-latest
@@ -77,7 +76,6 @@ jobs:
           case "${{ matrix.os }}" in
             ubuntu-22.04) IMAGE="ubuntu:22.04" ;;
             ubuntu-24.04) IMAGE="ubuntu:24.04" ;;
-            debian-11) IMAGE="debian:11" ;;
             debian-12) IMAGE="debian:12" ;;
             debian-13) IMAGE="debian:13" ;;
             fedora-latest) IMAGE="fedora:latest" ;;
