@@ -9,7 +9,7 @@ import (
 // Client apps detect server capabilities by finding "MatriX" in this string
 // and reading the first number; without the token they fall back to a legacy
 // protocol mode. Keep the "MatriX.<n>" shape in any rename.
-var Version = "MatriX.300-Tommix"
+var Version = "MatriX.301-Tommix"
 
 // bundledTorrentVersion names the upstream release that server/third_party/torrent is based on.
 const bundledTorrentVersion = "v1.2.35-tommix"

@@ -18,7 +18,7 @@
 
 TorrServer lets you watch torrents without downloading them first. It caches the parts being played and serves them over HTTP to any player. The cache size can be set to suit the device and the connection.
 
-This fork is based on the original **MatriX.144.1** and reports its version as `MatriX.300-Tommix`.
+This fork is based on the original **MatriX.144.1** and has its own version numbers, such as `MatriX.301-Tommix`.
 
 ## What is different in this fork
 
@@ -145,7 +145,7 @@ The image is published for amd64, arm64 and ARMv7. Run it with the settings and 
 docker run -d --name torrserver --restart unless-stopped -v ~/ts:/opt/ts -p 8090:8090 ghcr.io/tommixoft/torrserver:latest
 ```
 
-`latest` is the latest release, and each release also has its own tag, such as `MatriX.300-Tommix`.
+`latest` is the latest release, and each release also has its own tag, such as `MatriX.301-Tommix`.
 
 #### Docker Compose
 
@@ -191,14 +191,14 @@ services:
 | `TS_TELEGRAM_TOKEN` | [Telegram bot](server/tgbot/README.md) token |
 | `TS_FUSE_PATH` | FUSE mount path. Start the container with `--device /dev/fuse --cap-add SYS_ADMIN --security-opt apparmor=unconfined`. The last option is needed on systems with AppArmor, such as Ubuntu and Debian. If the mount fails, the container stops |
 
-The `MatriX.300-Tommix` image doesn't start when `TS_TELEGRAM_TOKEN` or `TS_FUSE_PATH` is set. Use a newer one, or `ghcr.io/tommixoft/torrserver:master`, which is built from the latest code.
+`TS_TELEGRAM_TOKEN` and `TS_FUSE_PATH` need the `MatriX.301-Tommix` image or newer.
 
 #### Build the image yourself
 
 ```bash
 git clone https://github.com/Tommixoft/TorrServer.git
 cd TorrServer
-docker build --build-arg VERSION=MatriX.300-Tommix -t torrserver .
+docker build --build-arg VERSION=MatriX.301-Tommix -t torrserver .
 ```
 
 On Windows, clone with `git clone -c core.autocrlf=false https://github.com/Tommixoft/TorrServer.git`. Otherwise Git can change the line endings of the start script, and the container stops with `/docker-entrypoint.sh: not found`.
@@ -298,11 +298,11 @@ CC="$NDK_TOOLCHAIN/bin/armv7a-linux-androideabi21-clang" CGO_ENABLED=1 GOOS=andr
 
 ### Make a release
 
-Push a tag named `MatriX.<number>-Tommix`:
+Set the new version in [`version.go`](server/version/version.go), push it to `master`, then push a tag with the same name:
 
 ```bash
-git tag MatriX.301-Tommix
-git push origin MatriX.301-Tommix
+git tag MatriX.302-Tommix
+git push origin MatriX.302-Tommix
 ```
 
 GitHub then [builds every platform](.github/workflows/ts_release.yml), creates the release with the files, and publishes the [Docker image](.github/workflows/docker_image.yml). The tag becomes the version shown by the server. Keep its form, because the install scripts and client apps depend on it.
