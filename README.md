@@ -6,24 +6,12 @@
   Torrent streaming server, a fork of <a href="https://github.com/YouROK/TorrServer">YouROK/TorrServer</a> focused on faster and more stable streaming.
   <br/>
   <br/>
-  <a href="https://github.com/Tommixoft/TorrServer/releases/latest">
-    <img alt="Latest release" src="https://img.shields.io/github/v/release/Tommixoft/TorrServer?label=release"/>
-  </a>
-  <a href="https://github.com/Tommixoft/TorrServer/releases">
-    <img alt="Downloads" src="https://img.shields.io/github/downloads/Tommixoft/TorrServer/total"/>
-  </a>
-  <a href="LICENSE">
-    <img alt="License" src="https://img.shields.io/github/license/Tommixoft/TorrServer"/>
-  </a>
-  <a href="server/go.mod">
-    <img alt="Go version" src="https://img.shields.io/github/go-mod/go-version/Tommixoft/TorrServer?filename=server/go.mod"/>
-  </a>
-  <a href="https://github.com/Tommixoft/TorrServer/actions/workflows/docker_image.yml">
-    <img alt="Docker build" src="https://img.shields.io/github/actions/workflow/status/Tommixoft/TorrServer/docker_image.yml?branch=master&label=docker&logo=github"/>
-  </a>
-  <a href="https://github.com/Tommixoft/TorrServer/commits/master">
-    <img alt="Last commit" src="https://img.shields.io/github/last-commit/Tommixoft/TorrServer"/>
-  </a>
+  <a href="https://github.com/Tommixoft/TorrServer/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/Tommixoft/TorrServer?label=release"/></a>
+  <a href="https://github.com/Tommixoft/TorrServer/releases"><img alt="Downloads" src="https://img.shields.io/github/downloads/Tommixoft/TorrServer/total"/></a>
+  <a href="LICENSE"><img alt="License" src="https://img.shields.io/github/license/Tommixoft/TorrServer"/></a>
+  <a href="server/go.mod"><img alt="Go version" src="https://img.shields.io/badge/dynamic/regex?url=https%3A%2F%2Fraw.githubusercontent.com%2FTommixoft%2FTorrServer%2Fmaster%2Fserver%2Fgo.mod&search=toolchain%20go(%5B0-9.%5D%2B)&replace=%241&label=Go&color=00ADD8"/></a>
+  <a href="https://github.com/Tommixoft/TorrServer/actions/workflows/docker_image.yml"><img alt="Docker build" src="https://img.shields.io/github/actions/workflow/status/Tommixoft/TorrServer/docker_image.yml?branch=master&label=docker&logo=github"/></a>
+  <a href="https://github.com/Tommixoft/TorrServer/commits/master"><img alt="Last commit" src="https://img.shields.io/github/last-commit/Tommixoft/TorrServer"/></a>
 </p>
 
 ## Introduction
